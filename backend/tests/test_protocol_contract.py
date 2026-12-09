@@ -36,12 +36,15 @@ def _extract_python_emitted_event_types() -> set[str]:
 
 
 def _extract_ts_handled_event_types() -> set[str]:
-    ts_src = (REPO_ROOT / "web" / "lib" / "useBaymax.ts").read_text(encoding="utf-8")
-    return set(re.findall(r'env\.type\s*===\s*"([a-z0-9_.]+)"', ts_src))
+    events_ts = (REPO_ROOT / "web" / "lib" / "baymaxEvents.ts").read_text(encoding="utf-8")
+    baymax_ts = (REPO_ROOT / "web" / "lib" / "useBaymax.ts").read_text(encoding="utf-8")
+    found = set(re.findall(r'env\.type\s*===\s*"([a-z0-9_.]+)"', baymax_ts))
+    found.update(re.findall(r'"([a-z0-9_.]+)":\s*\(', events_ts))
+    return found
 
 
 def _extract_judge_or_doc_event_types() -> set[str]:
-    judge_src = (REPO_ROOT / "web" / "app" / "judge" / "page.tsx").read_text(encoding="utf-8")
+    judge_src = (REPO_ROOT / "web" / "lib" / "judgeEvents.ts").read_text(encoding="utf-8")
     doc_src = (REPO_ROOT / "docs" / "03-PROTOCOL.md").read_text(encoding="utf-8")
     found = set(re.findall(r'"([a-z]+\.[a-z_]+)"', judge_src))
     found.update(re.findall(r"`([a-z]+\.[a-z_]+)`", doc_src))

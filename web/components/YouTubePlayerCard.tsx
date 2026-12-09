@@ -24,11 +24,6 @@ interface YTGlobal {
       };
     }
   ) => YTPlayer;
-  PlayerState?: {
-    PLAYING: number;
-    PAUSED: number;
-    ENDED: number;
-  };
 }
 
 declare global {
@@ -70,10 +65,49 @@ function loadYouTubeIframeApi(): Promise<void> {
   return ytScriptPromise;
 }
 
-/**
- * Official YouTube IFrame Player glass card with tap-to-start, voice ducking,
- * safety auto-pause, headphone tip, and non-embeddable pending-open fallback.
- */
+function PlayerHeader({
+  videoTitle,
+  channel,
+  duration,
+  forcePaused,
+  started,
+  onClose,
+}: {
+  videoTitle: string;
+  channel?: string;
+  duration?: string;
+  forcePaused: boolean;
+  started: boolean;
+  onClose: () => void;
+}) {
+  const statusLabel = forcePaused
+    ? "Paused (safety)"
+    : started
+      ? "Now playing"
+      : "Tap Play to start";
+  const subtitle = [channel, duration].filter(Boolean).join(" · ");
+  return (
+    <div className="mb-2 flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#35C8FF]">
+          {statusLabel}
+        </div>
+        <h3 className="truncate text-sm font-semibold">{videoTitle}</h3>
+        {subtitle && <p className="truncate text-[11px] text-[var(--muted-color)]">{subtitle}</p>}
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close YouTube player"
+        className="flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs text-[var(--muted-color)] hover:text-[var(--foreground)]"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/** Official YouTube IFrame Player glass card with tap-to-start, ducking, and auto-pause. */
 export function YouTubePlayerCard({
   media,
   ducked,
@@ -87,8 +121,8 @@ export function YouTubePlayerCard({
   const [ready, setReady] = useState(false);
   const [started, setStarted] = useState(false);
   const [embedError, setEmbedError] = useState(false);
-
   const onFallbackRef = useRef(onNonEmbeddableFallback);
+
   useEffect(() => {
     onFallbackRef.current = onNonEmbeddableFallback;
   }, [onNonEmbeddableFallback]);
@@ -103,23 +137,14 @@ export function YouTubePlayerCard({
 
     void loadYouTubeIframeApi().then(() => {
       if (cancelled || !hostRef.current || !window.YT?.Player) return;
-      if (playerRef.current) {
-        playerRef.current.destroy();
-        playerRef.current = null;
-      }
+      playerRef.current?.destroy();
       hostRef.current.innerHTML = "";
       const mountEl = document.createElement("div");
       hostRef.current.appendChild(mountEl);
 
       playerRef.current = new window.YT.Player(mountEl, {
         videoId,
-        playerVars: {
-          playsinline: 1,
-          controls: 1,
-          modestbranding: 1,
-          rel: 0,
-          enablejsapi: 1,
-        },
+        playerVars: { playsinline: 1, controls: 1, modestbranding: 1, rel: 0, enablejsapi: 1 },
         events: {
           onReady: (ev) => {
             if (cancelled) return;
@@ -145,21 +170,18 @@ export function YouTubePlayerCard({
       cancelled = true;
       setReady(false);
       setStarted(false);
-      if (playerRef.current) {
-        playerRef.current.destroy();
-        playerRef.current = null;
-      }
+      playerRef.current?.destroy();
+      playerRef.current = null;
     };
   }, [baseVol, media.status, videoId, videoTitle]);
 
-  // Voice & remote action syncing (volume ducking + force pause)
   useEffect(() => {
     const p = playerRef.current;
     if (!p || !ready) return;
     try {
       p.setVolume(ducked ? duckLevel : baseVol);
     } catch {
-      // ignore
+      // ignore volume race
     }
   }, [baseVol, duckLevel, ducked, ready]);
 
@@ -167,17 +189,26 @@ export function YouTubePlayerCard({
     const p = playerRef.current;
     if (!p || !ready) return;
     try {
-      if (forcePaused || media.status === "paused") {
-        p.pauseVideo();
-      } else if (media.status === "playing" && started) {
-        p.playVideo();
-      }
+      if (forcePaused || media.status === "paused") p.pauseVideo();
+      else if (media.status === "playing" && started) p.playVideo();
     } catch {
-      // ignore
+      // ignore playback race
     }
   }, [forcePaused, media.status, ready, started]);
 
   if (!videoId || media.status === "closed") return null;
+
+  const togglePlayPause = () => {
+    if (started) {
+      playerRef.current?.pauseVideo();
+      setStarted(false);
+      onMediaAction({ action: "pause", id: videoId, title: videoTitle });
+      return;
+    }
+    playerRef.current?.playVideo();
+    setStarted(true);
+    onMediaAction({ action: "resume", id: videoId, title: videoTitle });
+  };
 
   return (
     <section
@@ -187,30 +218,17 @@ export function YouTubePlayerCard({
       onPointerDown={(e) => e.stopPropagation()}
       className="baymax-glass fixed inset-x-3 bottom-4 z-30 mx-auto max-w-md p-3.5 transition-all duration-250 ease-out"
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[#35C8FF]">
-            {forcePaused ? "Paused (safety)" : started ? "Now playing" : "Tap Play to start"}
-          </div>
-          <h3 className="truncate text-sm font-semibold">{videoTitle}</h3>
-          {(media.channel || media.duration) && (
-            <p className="truncate text-[11px] text-[var(--muted-color)]">
-              {[media.channel, media.duration].filter(Boolean).join(" · ")}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            playerRef.current?.pauseVideo();
-            onMediaAction({ action: "close", id: videoId, title: videoTitle });
-          }}
-          aria-label="Close YouTube player"
-          className="flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs text-[var(--muted-color)] hover:text-[var(--foreground)]"
-        >
-          ✕
-        </button>
-      </div>
+      <PlayerHeader
+        videoTitle={videoTitle}
+        channel={media.channel}
+        duration={media.duration}
+        forcePaused={forcePaused}
+        started={started}
+        onClose={() => {
+          playerRef.current?.pauseVideo();
+          onMediaAction({ action: "close", id: videoId, title: videoTitle });
+        }}
+      />
 
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black/70">
         <div ref={hostRef} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
@@ -240,17 +258,7 @@ export function YouTubePlayerCard({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              if (started) {
-                playerRef.current?.pauseVideo();
-                setStarted(false);
-                onMediaAction({ action: "pause", id: videoId, title: videoTitle });
-              } else {
-                playerRef.current?.playVideo();
-                setStarted(true);
-                onMediaAction({ action: "resume", id: videoId, title: videoTitle });
-              }
-            }}
+            onClick={togglePlayPause}
             className="flex h-10 min-w-10 items-center justify-center rounded-full bg-white/10 px-3 font-medium"
           >
             {started ? "Pause" : "Play"}

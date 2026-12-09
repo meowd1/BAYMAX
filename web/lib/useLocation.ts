@@ -9,9 +9,36 @@ export interface UseLocationOptions {
   onError?: (code: "denied" | "unavailable", message: string) => void;
 }
 
-/**
- * Consent-gated GPS watcher. Never calls navigator.geolocation until `enabled` is true.
- */
+function toLocationFix(pos: GeolocationPosition): LocationFixPayload {
+  const { coords, timestamp } = pos;
+  return {
+    lat: coords.latitude,
+    lon: coords.longitude,
+    accuracy_m: Math.round(coords.accuracy),
+    speed: typeof coords.speed === "number" ? coords.speed : null,
+    heading:
+      typeof coords.heading === "number" && !Number.isNaN(coords.heading) ? coords.heading : null,
+    ts: Math.round(timestamp / 1000),
+  };
+}
+
+const HIGH_ACCURACY_OPTS: PositionOptions = {
+  enableHighAccuracy: true,
+  maximumAge: 30_000,
+  timeout: 4_000,
+};
+const NETWORK_FALLBACK_OPTS: PositionOptions = {
+  enableHighAccuracy: false,
+  maximumAge: 60_000,
+  timeout: 15_000,
+};
+const WATCH_HIGH_OPTS: PositionOptions = {
+  enableHighAccuracy: true,
+  maximumAge: 15_000,
+  timeout: 8_000,
+};
+
+/** Consent-gated GPS watcher. Never calls navigator.geolocation until `enabled` is true. */
 export function useLocation({ enabled, onFix, onError }: UseLocationOptions) {
   const [status, setStatus] = useState<"off" | "watching" | "denied" | "unavailable">("off");
   const onFixRef = useRef(onFix);
@@ -23,9 +50,7 @@ export function useLocation({ enabled, onFix, onError }: UseLocationOptions) {
   }, [onFix, onError]);
 
   useEffect(() => {
-    if (!enabled || typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      return;
-    }
+    if (!enabled || typeof navigator === "undefined" || !("geolocation" in navigator)) return;
 
     let cancelled = false;
     let watchId: number | null = null;
@@ -34,88 +59,42 @@ export function useLocation({ enabled, onFix, onError }: UseLocationOptions) {
     const emitFix = (pos: GeolocationPosition) => {
       if (cancelled) return;
       setStatus("watching");
-      onFixRef.current({
-        lat: pos.coords.latitude,
-        lon: pos.coords.longitude,
-        accuracy_m: Math.round(pos.coords.accuracy),
-        speed: typeof pos.coords.speed === "number" ? pos.coords.speed : null,
-        heading:
-          typeof pos.coords.heading === "number" && !Number.isNaN(pos.coords.heading)
-            ? pos.coords.heading
-            : null,
-        ts: Math.round(pos.timestamp / 1000),
-      });
+      onFixRef.current(toLocationFix(pos));
+    };
+
+    const failLocation = (denied: boolean) => {
+      if (cancelled) return;
+      if (denied) {
+        setStatus("denied");
+        onErrorRef.current?.("denied", "Location permission was denied.");
+      } else {
+        setStatus("unavailable");
+        onErrorRef.current?.("unavailable", "Location is currently unavailable on this device.");
+      }
     };
 
     const startNetworkFallback = () => {
       if (cancelled || fallbackWatchId !== null) return;
-      const networkOpts: PositionOptions = {
-        enableHighAccuracy: false,
-        maximumAge: 60_000,
-        timeout: 15_000,
-      };
       navigator.geolocation.getCurrentPosition(
         emitFix,
-        (err) => {
-          if (cancelled) return;
-          if (err.code === err.PERMISSION_DENIED) {
-            setStatus("denied");
-            onErrorRef.current?.("denied", "Location permission was denied.");
-          } else {
-            setStatus("unavailable");
-            onErrorRef.current?.(
-              "unavailable",
-              "Location is currently unavailable on this device."
-            );
-          }
-        },
-        networkOpts
+        (err) => failLocation(err.code === err.PERMISSION_DENIED),
+        NETWORK_FALLBACK_OPTS
       );
       fallbackWatchId = navigator.geolocation.watchPosition(
         emitFix,
-        () => {
-          // Keep retrying quietly unless permission was denied
-        },
-        networkOpts
+        () => {},
+        NETWORK_FALLBACK_OPTS
       );
     };
 
-    // Fast initial read + watch; laptops without GPS fall back cleanly to Wi-Fi/network location
-    navigator.geolocation.getCurrentPosition(
-      emitFix,
-      (err) => {
-        if (cancelled) return;
-        if (err.code === err.PERMISSION_DENIED) {
-          setStatus("denied");
-          onErrorRef.current?.("denied", "Location permission was denied.");
-        } else {
-          startNetworkFallback();
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 30_000,
-        timeout: 4_000,
-      }
-    );
+    const handleHighAccuracyErr = (err: GeolocationPositionError) => {
+      if (cancelled) return;
+      if (err.code === err.PERMISSION_DENIED) failLocation(true);
+      else startNetworkFallback();
+    };
 
-    watchId = navigator.geolocation.watchPosition(
-      emitFix,
-      (err) => {
-        if (cancelled) return;
-        if (err.code === err.PERMISSION_DENIED) {
-          setStatus("denied");
-          onErrorRef.current?.("denied", "Location permission was denied.");
-        } else {
-          startNetworkFallback();
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 15_000,
-        timeout: 8_000,
-      }
-    );
+    navigator.geolocation.getCurrentPosition(emitFix, handleHighAccuracyErr, HIGH_ACCURACY_OPTS);
+    watchId = navigator.geolocation.watchPosition(emitFix, handleHighAccuracyErr, WATCH_HIGH_OPTS);
 
     return () => {
       cancelled = true;

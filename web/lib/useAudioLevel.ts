@@ -42,7 +42,7 @@ export function useAudioLevel(track: MediaStreamTrack | null | undefined, active
       analyser.getByteTimeDomainData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i += 1) {
-        const centered = (data[i] - 128) / 128;
+        const centered = ((data[i] ?? 128) - 128) / 128;
         sum += centered * centered;
       }
       const rms = Math.min(1, Math.sqrt(sum / data.length) * 3.0);

@@ -8,15 +8,25 @@ interface OrbEyesProps {
   seeing: boolean;
 }
 
+const EYE_SCALE_BY_STATE: Partial<Record<OrbVisualState, number>> = {
+  disconnected: 0.08,
+  resting: 0.35,
+  error: 0.72,
+  listening: 1.1,
+};
+
+function computeEyeScaleY(state: OrbVisualState, canBlink: boolean, blinking: boolean): number {
+  if (canBlink && blinking) return 0.08;
+  return EYE_SCALE_BY_STATE[state] ?? 1;
+}
+
 /** Two black oval eyes (original design only — no connecting line). */
 export function OrbEyes({ state, seeing }: OrbEyesProps) {
   const [blinking, setBlinking] = useState(false);
   const canBlink = state === "idle" || state === "speaking" || state === "listening";
 
   useEffect(() => {
-    if (!canBlink) {
-      return;
-    }
+    if (!canBlink) return;
     let timeoutId = 0;
     let blinkEndId = 0;
     const schedule = () => {
@@ -36,34 +46,14 @@ export function OrbEyes({ state, seeing }: OrbEyesProps) {
     };
   }, [canBlink]);
 
-  let scaleY = 1;
-  let eyeGroupClass = "";
-  if (state === "disconnected") {
-    scaleY = 0.08;
-  } else if (state === "resting") {
-    scaleY = 0.35;
-  } else if (state === "error") {
-    scaleY = 0.72;
-  } else if (canBlink && blinking) {
-    scaleY = 0.08;
-  } else if (state === "listening") {
-    scaleY = 1.1;
-  }
-
-  if (state === "thinking") {
-    eyeGroupClass = "animate-baymax-think";
-  } else if (seeing) {
-    eyeGroupClass = "animate-baymax-scan";
-  }
+  const scaleY = computeEyeScaleY(state, canBlink, blinking);
+  const eyeGroupClass =
+    state === "thinking" ? "animate-baymax-think" : seeing ? "animate-baymax-scan" : "";
 
   return (
     <div
       className={`relative flex items-center justify-center transition-transform duration-300 ease-in-out ${eyeGroupClass}`}
-      style={{
-        width: "44%",
-        height: "24%",
-        transform: "translateY(-8%)",
-      }}
+      style={{ width: "44%", height: "24%", transform: "translateY(-8%)" }}
       aria-hidden="true"
     >
       <div className="flex w-full items-center justify-between px-[8%]">
@@ -71,11 +61,7 @@ export function OrbEyes({ state, seeing }: OrbEyesProps) {
           <span
             key={idx}
             className="block rounded-full bg-[#111111] transition-transform duration-150 ease-in-out"
-            style={{
-              width: "19%",
-              aspectRatio: "7 / 12",
-              transform: `scaleY(${scaleY})`,
-            }}
+            style={{ width: "19%", aspectRatio: "7 / 12", transform: `scaleY(${scaleY})` }}
           />
         ))}
       </div>

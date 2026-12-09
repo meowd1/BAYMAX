@@ -17,6 +17,46 @@ function isHazardsResult(val: unknown): val is HazardsResult {
   );
 }
 
+const ALERT_BADGE_STYLE: Record<GuideAlert["urgency"], string> = {
+  stop: "bg-red-100 text-red-900",
+  caution: "bg-amber-100 text-amber-900",
+  info: "bg-neutral-100 text-neutral-700",
+};
+
+function guideStatusStyle(guideState: GuideState): { cls: string; label: string } {
+  if (guideState.degraded) return { cls: "bg-amber-100 text-amber-900", label: "DEGRADED" };
+  if (guideState.active) return { cls: "bg-emerald-100 text-emerald-900", label: "ON" };
+  return { cls: "bg-neutral-100 text-neutral-600", label: "OFF" };
+}
+
+function AlertsHistoryList({ alerts, nowSec }: { alerts: GuideAlert[]; nowSec: number }) {
+  if (alerts.length === 0) {
+    return <div className="text-xs text-neutral-400">No alerts emitted.</div>;
+  }
+  return (
+    <ul className="space-y-1 text-xs">
+      {alerts.map((a, idx) => {
+        const age = Math.max(0, nowSec - (a.captured_at || nowSec));
+        return (
+          <li key={`${a.captured_at}-${idx}`} className="flex items-start justify-between gap-2">
+            <span>
+              <span
+                className={`mr-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${ALERT_BADGE_STYLE[a.urgency]}`}
+              >
+                {a.urgency}
+              </span>
+              {a.text}
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-neutral-400">
+              {age.toFixed(1)}s ago
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Observer vision panel: <=320px thumbnail, guide state, hazard clock list, and last 10 alerts. */
 export function SeenFrame({
   thumbnailB64,
@@ -34,6 +74,7 @@ export function SeenFrame({
 
   const hazards = analysis && isHazardsResult(analysis.result) ? analysis.result.items : [];
   const lastAlerts = alerts.slice(-10).reverse();
+  const status = guideStatusStyle(guideState);
 
   return (
     <section className="space-y-3 rounded-xl border border-neutral-200 bg-white p-4">
@@ -41,16 +82,8 @@ export function SeenFrame({
         <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
           What BAYMAX sees (/ws/judge)
         </h2>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-            guideState.degraded
-              ? "bg-amber-100 text-amber-900"
-              : guideState.active
-                ? "bg-emerald-100 text-emerald-900"
-                : "bg-neutral-100 text-neutral-600"
-          }`}
-        >
-          Guide: {guideState.degraded ? "DEGRADED" : guideState.active ? "ON" : "OFF"}
+        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${status.cls}`}>
+          Guide: {status.label}
         </span>
       </div>
 
@@ -114,39 +147,7 @@ export function SeenFrame({
         <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
           Last 10 guide alerts
         </div>
-        {lastAlerts.length === 0 ? (
-          <div className="text-xs text-neutral-400">No alerts emitted.</div>
-        ) : (
-          <ul className="space-y-1 text-xs">
-            {lastAlerts.map((a, idx) => {
-              const age = Math.max(0, nowSec - (a.captured_at || nowSec));
-              return (
-                <li
-                  key={`${a.captured_at}-${idx}`}
-                  className="flex items-start justify-between gap-2"
-                >
-                  <span>
-                    <span
-                      className={`mr-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                        a.urgency === "stop"
-                          ? "bg-red-100 text-red-900"
-                          : a.urgency === "caution"
-                            ? "bg-amber-100 text-amber-900"
-                            : "bg-neutral-100 text-neutral-700"
-                      }`}
-                    >
-                      {a.urgency}
-                    </span>
-                    {a.text}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] text-neutral-400">
-                    {age.toFixed(1)}s ago
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <AlertsHistoryList alerts={lastAlerts} nowSec={nowSec} />
       </div>
     </section>
   );

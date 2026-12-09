@@ -3,22 +3,14 @@
 import { useRef, useState } from "react";
 
 interface MonthGridProps {
-  selectedDate: string; // YYYY-MM-DD
-  todayDate: string; // YYYY-MM-DD
+  selectedDate: string;
+  todayDate: string;
   dotDates: Set<string>;
   onSelectDate: (ymd: string) => void;
   variant?: "dock" | "judge";
 }
 
-const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-
-function toYmd(year: number, monthIndex: number, day: number): string {
-  const m = String(monthIndex + 1).padStart(2, "0");
-  const d = String(day).padStart(2, "0");
-  return `${year}-${m}-${d}`;
-}
-
-/** Minimal week-number-free month calendar with today aurora ring, day dots, and swipe month change. */
+const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 const MONTH_NAMES = [
   "January",
   "February",
@@ -34,6 +26,53 @@ const MONTH_NAMES = [
   "December",
 ] as const;
 
+function toYmd(year: number, monthIndex: number, day: number): string {
+  return `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function DayCell({
+  day,
+  ymd,
+  isToday,
+  isSelected,
+  hasDot,
+  isJudge,
+  onSelect,
+}: {
+  day: number;
+  ymd: string;
+  isToday: boolean;
+  isSelected: boolean;
+  hasDot: boolean;
+  isJudge: boolean;
+  onSelect: (ymd: string) => void;
+}) {
+  const selectedCls = isJudge
+    ? "bg-neutral-900 font-semibold text-white"
+    : "bg-[var(--glass-chip-bg)] font-semibold text-[var(--foreground)]";
+  const idleCls = isJudge ? "text-neutral-700 hover:bg-neutral-100" : "hover:bg-white/10";
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(ymd)}
+      aria-label={`${ymd}${isToday ? ", today" : ""}${hasDot ? ", has items" : ""}`}
+      aria-pressed={isSelected}
+      className={`relative mx-auto flex h-6 w-6 flex-col items-center justify-center rounded-full text-[11px] transition ${
+        isSelected ? selectedCls : idleCls
+      } ${isToday ? "ring-1 ring-[#2EE6C5]" : ""}`}
+    >
+      <span>{day}</span>
+      {hasDot && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-0.5 h-1 w-1 rounded-full bg-[#35C8FF]"
+        />
+      )}
+    </button>
+  );
+}
+
+/** Minimal week-number-free month calendar with today aurora ring, day dots, and swipe month change. */
 export function MonthGrid({
   selectedDate,
   todayDate,
@@ -59,9 +98,8 @@ export function MonthGrid({
 
   const cells: Array<{ day: number; ymd: string } | null> = [];
   for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d += 1) {
+  for (let d = 1; d <= daysInMonth; d += 1)
     cells.push({ day: d, ymd: toYmd(viewYear, viewMonth, d) });
-  }
 
   const isJudge = variant === "judge";
   const muted = isJudge ? "text-neutral-500" : "text-[var(--muted-color)]";
@@ -109,38 +147,22 @@ export function MonthGrid({
       </div>
 
       <div className="grid grid-cols-7 gap-y-0 text-center tabular-nums">
-        {cells.map((cell, idx) => {
-          if (!cell) return <div key={`blank-${idx}`} className="h-6" />;
-          const isToday = cell.ymd === todayDate;
-          const isSelected = cell.ymd === selectedDate;
-          const hasDot = dotDates.has(cell.ymd);
-          return (
-            <button
+        {cells.map((cell, idx) =>
+          cell ? (
+            <DayCell
               key={cell.ymd}
-              type="button"
-              onClick={() => onSelectDate(cell.ymd)}
-              aria-label={`${cell.ymd}${isToday ? ", today" : ""}${hasDot ? ", has items" : ""}`}
-              aria-pressed={isSelected}
-              className={`relative mx-auto flex h-6 w-6 flex-col items-center justify-center rounded-full text-[11px] transition ${
-                isSelected
-                  ? isJudge
-                    ? "bg-neutral-900 font-semibold text-white"
-                    : "bg-[var(--glass-chip-bg)] font-semibold text-[var(--foreground)]"
-                  : isJudge
-                    ? "text-neutral-700 hover:bg-neutral-100"
-                    : "hover:bg-white/10"
-              } ${isToday ? "ring-1 ring-[#2EE6C5]" : ""}`}
-            >
-              <span>{cell.day}</span>
-              {hasDot && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0.5 h-1 w-1 rounded-full bg-[#35C8FF]"
-                />
-              )}
-            </button>
-          );
-        })}
+              day={cell.day}
+              ymd={cell.ymd}
+              isToday={cell.ymd === todayDate}
+              isSelected={cell.ymd === selectedDate}
+              hasDot={dotDates.has(cell.ymd)}
+              isJudge={isJudge}
+              onSelect={onSelectDate}
+            />
+          ) : (
+            <div key={`blank-${idx}`} className="h-6" />
+          )
+        )}
       </div>
     </div>
   );
