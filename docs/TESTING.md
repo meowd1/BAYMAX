@@ -21,50 +21,30 @@ cd web
 npm test               # Vitest unit + React Testing Library suite
 npm run typecheck      # tsc --noEmit
 npm run lint           # ESLint
-npm run format:check   # Prettier
+make test              # Backend pytest (>=85% cov) + Web vitest (>=70% cov)
+make check             # Lint + typecheck + format-check + test + build
 ```
 
 ---
 
 ## 2. What Is Covered Automatically
 
-### Backend (`89 passed in 8.80s`)
-- **Core Persistence (`test_core_care.py`, `test_alarms_schedule_tasks.py`):** Hydration logs/day boundaries, spoken reminders, alarm repeats (`daily`, `weekdays`, `weekends`, `days:...`) & auto-snooze cap, schedule overlap detection/ranges/pre-reminders, task priority ordering (`overdue` -> `today` -> `high` -> undated), consent-gated `memory` (`propose -> save -> forget`) state machine, mood check-ins, daily summary.
-- **Safety, Prompts & Protocol (`test_safety_filter.py`, `test_prompts.py`, `test_agent_tools_and_coverage.py`):** Verbatim `BASE_INSTRUCTIONS` contract check, English + Hindi/Hinglish forbidden-phrase regex filter (`safety_filter.py`), balanced limitation phrasing checks, food/medicine/crossing disclaimers, and `EventPublisher` monotonic `seq` + `v=1` envelopes.
-- **Vision Pipeline (`test_vision_service.py`, `test_guardian.py`, `test_agent_tools_and_coverage.py`):** RAM-only `3 s` frame TTL, `429`/`503` model fallback chain + `120 s` cooldown, structured Pydantic validation across all 6 tasks (`describe`, `read_text`, `food`, `medicine`, `hazards`, `crossing_scene`) using labeled JSON fixtures, `GuardianManager` hash dedupe, cooldown enforcement, `stop` preemption (`session.interrupt()`), and `10 s` degraded-frame repeat cap.
-- **Location, Weather, Web & Security (`test_location_service.py`, `test_web_and_media.py`, `test_api_routes.py`, `test_security_hardening.py`, `test_health.py`, `test_worker_alerts.py`):** RAM-only GPS fix (`60 s` TTL, zero coordinates in SQLite/logs), relative clock/compass bearings, Open-Meteo `15 min` caching, `opener.py` URL allowlist + injection checks, YouTube Data API v3 `safeSearch=moderate` / `videoEmbeddable=true` fixture checks, single-use pairing codes, sliding-window rate limits, WS origin allowlist, `MAX_WS_FRAME_BYTES`, and judge read-only JWT claims.
-- **Agent Tools (`test_agent_tools_and_coverage.py`):** Exercise care, alarm, schedule, task, memory, mood, emergency, panel/theme/dock, and guide-mode web/video lockout using labeled `_FakeRoom` / `_FakeLocalParticipant` test doubles.
+### Backend (`176 passed in 10.45s` — `86.66%` line coverage)
+- **Property-Based & Core Edges (`test_property_and_core_edges.py`, `test_core_care.py`, `test_alarms_schedule_tasks.py`):** Hypothesis property invariants for IST day boundaries and distances, alarm year-end rollovers (`Dec 31 -> Jan 1`) & custom `days:`, daily repeat reminders, memory consent transition enforcement, hydration, schedule overlaps/ranges, task priority sorting, and daily summary.
+- **Safety, Prompts & Protocol (`test_safety_filter.py`, `test_prompts.py`, `test_protocol_contract.py`):** 60+ English and Hindi/Hinglish forbidden-phrase matrix (including near-miss non-triggers), verbatim `BASE_INSTRUCTIONS` checks, URL allowlist + injection checks (`bit.ly`, IP literals, credentials, lookalike domains), and cross-language protocol parity check verifying Python event types/client messages match TypeScript `useBaymax.ts`/`protocol.ts`.
+- **Vision, Location, Routes & Agent (`test_vision_service.py`, `test_guardian.py`, `test_location_service.py`, `test_routes_and_providers_coverage.py`, `test_worker_and_agent_edges.py`):** Gemini 429 quota cascade (`120 s` cooldown), OSM Nominatim/Overpass & Google Places mocked HTTP clients, `TestClient` `/api/token`, `/api/location/*`, `/api/vision/*`, `/ws/vision`, `/ws/judge`, `/ws/agent`, `run_scheduler_tick`, `_handle_client_message` dispatch, `handle_guardian_alert` urgency interruption, and `BaymaxAgent` tool suites asserting zero raw coordinates in published DataChannel events.
 
-### Frontend (`13 passed in 1.81s`)
-- `web/tests/protocol_and_logic.test.ts`: `buildApiUrl` / `buildWsUrl` normalization (`NEXT_PUBLIC_BACKEND_URL` override + same-origin fallback), `isProtocolEnvelope` runtime type guard, `baymaxReducer` state/overlay/expiry transitions, `computeFrameDelayMs` / `computeMeanLumaDiff` adaptive stream backoff & diff threshold, `countWaveReversals` / `shouldTriggerHoldGesture` hold-duration logic.
-- `web/tests/components.test.tsx`: `Orb` speaking/seeing/guiding rendering, `CalendarDock` water bar / alarm preview / task completion click / hidden-during-guide toggle, `GlassPanel` + `AlarmsPanel` + `TasksPanel` close button, `WebOpenerCard` listening-pause notice and `Open`/`Cancel` callbacks.
+### Frontend (`34 passed across 8 test files in 3.89s` — `77.25%` lines overall, `86.98%` `lib/`)
+- `web/tests/protocol_and_logic.test.ts`, `web/tests/hooks.test.tsx`, `web/tests/use_baymax_hook.test.tsx`, `web/tests/use_gestures_and_frame.test.tsx`: `buildApiUrl`/`buildWsUrl`, `isProtocolEnvelope`, `baymaxReducer`, `useTheme`, `useEarcons`, `useAlarmAudio`, `useAudioLevel`, `useDeviceHeading`, `useLocation`, `useFrameStream` (canvas capture, luma diff, binary WS + DataChannel fallback), `useGestures` (MediaPipe hold/wave loop), and `useBaymax` orchestration with a fake LiveKit `Room`.
+- `web/tests/components.test.tsx`, `web/tests/ui_extended.test.tsx`, `web/tests/judge_components.test.tsx`, `web/tests/a11y.test.tsx`: `Orb`, `Aurora`, `AuroraGL` fallback, `CameraTile`, `YouTubePlayerCard`, `KeyboardFallback`, `CalendarDock`, `MonthGrid`, `GlassPanel`, `AlarmsPanel`/`SchedulePanel`/`TasksPanel`, `WebOpenerCard`, judge panels (`Feed`, `Latency`, `PairingQR`, `SeenFrame`, `TodayState`), and `vitest-axe` automated WCAG checks.
 
 ---
 
-## 3. Real Observed Backend Coverage (`pytest --cov=baymax`)
+## 3. Real Observed Coverage (`docs/test-report.txt`)
 
-- **Overall suite (`3322` statements):** **`74%`** (`89 passed, 1 warning`).
-- **Safety-Critical & Core Highlights:**
-  - `baymax/agent/prompts.py`: **`100%`**
-  - `baymax/vision/schemas.py`: **`98%`**
-  - `baymax/core/water.py`: **`96%`** | `baymax/api/main.py`: **`96%`**
-  - `baymax/core/events_log.py`: **`95%`** | `baymax/core/mood.py`: **`95%`**
-  - `baymax/core/profile.py`: **`94%`** | `baymax/location/weather.py`: **`93%`**
-  - `baymax/vision/safety_filter.py`: **`92%`** | `baymax/api/tokens.py`: **`92%`** | `baymax/config.py`: **`92%`**
-  - `baymax/core/schedule.py`: **`91%`** | `baymax/web/youtube.py`: **`91%`**
-  - `baymax/vision/service.py`: **`90%`** | `baymax/api/rate_limit.py`: **`90%`** | `baymax/core/memory.py`: **`90%`** | `baymax/core/db.py`: **`90%`**
-  - `baymax/location/directions.py`: **`89%`** | `baymax/core/tasks.py`: **`89%`** | `baymax/api/routes_state.py`: **`89%`**
-  - `baymax/web/opener.py`: **`87%`** | `baymax/agent/events.py`: **`87%`**
-  - `baymax/core/reminders.py`: **`86%`**
-- **Lower-covered runtime integration modules:** `baymax/vision/guardian.py` (`74%` — async `_run_loop`), `baymax/location/service.py` (`84%`), `baymax/agent/worker.py` (`36%` — LiveKit `JobContext` room loop), `baymax/location/providers.py` (`26%` — live OSM/Google HTTP clients), `baymax/agent/reminders_loop.py` (`52%` — infinite polling loop wrapper).
-
----
-
-## 4. What Is NOT Automated
-
-- Live end-to-end **Gemini Live audio WebRTC streaming** inside a physical LiveKit Cloud room.
-- Real **Gemini Vision LLM prompt responses** against physical objects (`describe`, `food`, `medicine`, `hazards`) — automated tests validate schema parsing and safety filters against labeled synthetic fixtures.
-- Real **Android Chrome hardware behavior**: physical rear-camera permissions, TalkBack screen-reader announcements, Screen Wake Lock hold across 5+ minutes, vibration intensity, `deviceorientationabsolute`, and YouTube IFrame audio ducking with physical mic acoustics.
+- **Backend (`176 passed`, `86.66%` lines across `3322` statements; fail-under `85.0%`)**
+- **Frontend (`34 passed`, `77.25%` lines overall, `86.98%` lines on `lib/`, `92.5%` on `panels/`, `100%` on `judge/`; fail-under `70%`)**
+- **Remaining non-automated gaps:** live Gemini Live audio WebRTC session in LiveKit Cloud, live Gemini Vision LLM calls against physical scenes, and real Android Chrome hardware behavior (TalkBack, vibration intensity, wake lock, `deviceorientationabsolute`, speaker/mic acoustic echo). Full tables live in [test-report.txt](test-report.txt).
 
 ---
 

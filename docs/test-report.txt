@@ -1,0 +1,25 @@
+BAYMAX — Automated Test & Coverage Summary (Phase 1 Baseline)
+================================================================
+
+1. Backend (pytest --cov=baymax --cov-report=term-missing)
+Command: cd backend && .\.venv\Scripts\python.exe -m pytest -q --cov=baymax --cov-report=term-missing
+Result: 176 passed, 1 warning in 10.45s
+Total coverage: 86.66% (3322 statements, 443 missed; fail-under threshold: 85.0%)
+
+Package Highlights:
+- baymax/core/     : ~91% (alarms 90%, db 95%, events_log 100%, memory 95%, mood 95%, profile 94%, reminders 89%, schedule 91%, summary 89%, tasks 89%, water 96%)
+- baymax/vision/   : ~93% (guardian 90%, safety_filter 92%, schemas 100%, service 91%)
+- baymax/api/      : ~91% (main 96%, rate_limit 90%, routes_location 92%, routes_state 95%, tokens 92%, routes_vision 83%)
+- baymax/agent/    : baymax_agent 89%, events 87%, prompts 100%, reminders_loop 78%, worker 45%
+- baymax/location/ : ~86% (directions 89%, providers 87%, service 84%, weather 93%)
+- baymax/web/      : ~89% (opener 87%, youtube 91%)
+
+2. Frontend (npx vitest run --coverage --coverage.reporter=text)
+Command: cd web && npx vitest run --coverage --coverage.reporter=text
+Result: 8 test files passed, 34 tests passed in 3.89s
+Total coverage: All files 77.25% lines (72.69% stmts, 62.81% branch, 73.31% funcs; fail-under: 70%)
+- lib/               : 86.98% lines (api 100%, protocol 100%, serverBackend 100%, useAlarmAudio 97.61%, useAudioLevel 95.65%, useBaymax 82.17%, useDeviceHeading 69.23%, useEarcons 98.18%, useFrameStream 91.06%, useGestures 87.6%, useLocation 84.78%, useTheme 91.89%)
+- components/panels/ : 92.5% lines
+- components/judge/  : 100% lines
+- components/dock/   : 78.26% lines
+- components/        : 53.84% lines

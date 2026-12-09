@@ -36,12 +36,20 @@ no_implicit_optional = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.coverage.run]
+source = ["baymax"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+
 [tool.vercel]
 entrypoint = "main:app"
 
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "hypothesis>=6.170.35",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     "pytest>=9.2.0",
