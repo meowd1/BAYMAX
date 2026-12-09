@@ -104,17 +104,31 @@ export function useFrameStream({
       wsRef.current = ws;
     };
 
+    const acquireCamera = async () => {
+      const constraints: MediaStreamConstraints = {
+        audio: false,
+        video: {
+          facingMode: facing === "rear" ? { ideal: "environment" } : "user",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      };
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        // Retry once after 300ms in case useGestures is still releasing a single shared webcam
+        if (err instanceof Error && (err.name === "NotReadableError" || err.name === "AbortError")) {
+          await new Promise((r) => window.setTimeout(r, 300));
+          return navigator.mediaDevices.getUserMedia(constraints);
+        }
+        throw err;
+      }
+    };
+
     const start = async () => {
       try {
         setPermissionDenied(false);
-        const media = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: facing === "rear" ? { ideal: "environment" } : "user",
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-        });
+        const media = await acquireCamera();
         if (cancelled) {
           for (const t of media.getTracks()) t.stop();
           return;

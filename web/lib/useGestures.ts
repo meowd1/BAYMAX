@@ -16,6 +16,48 @@ const HOLD_THUMBS_MS = 600;
 const COOLDOWN_MS = 1500;
 const LOOP_INTERVAL_MS = 100; // ~10 fps
 
+function isBenignTfliteLog(firstArg: unknown): boolean {
+  if (typeof firstArg !== "string") return false;
+  return (
+    firstArg.startsWith("INFO: Created TensorFlow Lite") ||
+    firstArg.includes("OpenGL error checking is disabled") ||
+    /^[IW]\d{4}\s/.test(firstArg)
+  );
+}
+
+/**
+ * Emscripten captures `var err = console.error.bind(console)` when MediaPipe WASM loads.
+ * Install a reference-counted filter before WASM initialization so benign TFLite INFO/W logs
+ * route to `console.info` instead of triggering Next.js DevTools' error overlay.
+ */
+let filterRefCount = 0;
+let restoreConsoleError: (() => void) | null = null;
+
+function acquireTfliteConsoleFilter(): () => void {
+  if (typeof window === "undefined") return () => {};
+  filterRefCount += 1;
+  if (filterRefCount === 1) {
+    const origError = console.error;
+    console.error = (...args: unknown[]) => {
+      if (isBenignTfliteLog(args[0])) {
+        console.info(...args);
+        return;
+      }
+      origError.apply(console, args);
+    };
+    restoreConsoleError = () => {
+      console.error = origError;
+      restoreConsoleError = null;
+    };
+  }
+  return () => {
+    filterRefCount = Math.max(0, filterRefCount - 1);
+    if (filterRefCount === 0 && restoreConsoleError) {
+      restoreConsoleError();
+    }
+  };
+}
+
 /**
  * Lazy-loads MediaPipe GestureRecognizer only when gesture mode is armed and vision stream is off.
  * Uses self-hosted WASM + model under /mediapipe/ and /models/gesture_recognizer.task when present.
@@ -32,6 +74,7 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
       return;
     }
 
+    const releaseFilter = acquireTfliteConsoleFilter();
     let cancelled = false;
     let stream: MediaStream | null = null;
     let video: HTMLVideoElement | null = null;
@@ -50,6 +93,7 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
     let holdName: string | null = null;
     let holdStart = 0;
     let lastFired = 0;
+    let lastTimestampMs = 0;
     const wristHistory: Array<{ t: number; x: number }> = [];
 
     const start = async () => {
@@ -99,10 +143,23 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
         const tick = () => {
           if (cancelled || !video || !recognizer) return;
           const now = performance.now();
-          if (video.readyState >= 2 && now - lastFired >= COOLDOWN_MS) {
-            const res = recognizer.recognizeForVideo(video, now);
-            const top = res.gestures?.[0]?.[0];
-            const wrist = res.landmarks?.[0]?.[0];
+          if (
+            video.readyState >= 2 &&
+            video.videoWidth > 0 &&
+            video.videoHeight > 0 &&
+            !video.paused &&
+            now - lastFired >= COOLDOWN_MS
+          ) {
+            const tsMs = Math.max(lastTimestampMs + 1, Math.floor(now));
+            lastTimestampMs = tsMs;
+            let res: ReturnType<NonNullable<typeof recognizer>["recognizeForVideo"]> | null = null;
+            try {
+              res = recognizer.recognizeForVideo(video, tsMs);
+            } catch {
+              res = null;
+            }
+            const top = res?.gestures?.[0]?.[0];
+            const wrist = res?.landmarks?.[0]?.[0];
 
             if (top && top.categoryName === "Open_Palm" && wrist) {
               wristHistory.push({ t: now, x: wrist.x });
@@ -168,6 +225,7 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
       }
       if (video) video.srcObject = null;
       recognizer?.close?.();
+      releaseFilter();
     };
   }, [armed, suspended, resting]);
 }

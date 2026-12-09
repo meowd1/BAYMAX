@@ -170,6 +170,7 @@ class VisionService:
         self._client = client
         self._rooms: dict[str, RoomVisionState] = {}
         self._rpm_timestamps: deque[float] = deque()
+        self._model_cooldown_until: dict[str, float] = {}
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -335,14 +336,25 @@ class VisionService:
 
         client = self._get_client()
         t0 = time.perf_counter()
-        models_to_try = [self._settings.gemini_vision_model]
-        fallback = self._settings.gemini_vision_fallback_model
-        if fallback and fallback not in models_to_try:
-            models_to_try.append(fallback)
+        raw_fallbacks = [
+            m.strip()
+            for m in self._settings.gemini_vision_fallback_model.split(",")
+            if m.strip()
+        ]
+        all_models: list[str] = []
+        for m in [self._settings.gemini_vision_model, *raw_fallbacks]:
+            if m and m not in all_models:
+                all_models.append(m)
+
+        # Prefer models not currently in cooldown; keep cooled-down models at the end as last resort.
+        ready = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) <= current]
+        cooled = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) > current]
+        models_to_try = ready + cooled
 
         response = None
         last_exc: Exception | None = None
         for idx, model_name in enumerate(models_to_try):
+            has_next = idx + 1 < len(models_to_try)
             try:
                 response = await client.aio.models.generate_content(
                     model=model_name,
@@ -356,25 +368,24 @@ class VisionService:
                         temperature=0.0,
                     ),
                 )
+                self._model_cooldown_until.pop(model_name, None)
                 break
             except genai_errors.APIError as exc:
                 code = getattr(exc, "code", None)
-                if code == 429:
-                    raise VisionQuotaError("I need a short rest.") from exc
-                if code in (503, 504) and idx + 1 < len(models_to_try):
+                if code in (429, 503, 504):
+                    self._model_cooldown_until[model_name] = current + 120.0
                     last_exc = exc
-                    continue
-                if code in (503, 504):
+                    if has_next:
+                        continue
                     raise VisionQuotaError("I need a short rest.") from exc
                 raise VisionError("vision_api_error", f"Vision API error ({code}): {exc}") from exc
             except Exception as exc:
                 msg = str(exc)
-                if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
-                    raise VisionQuotaError("I need a short rest.") from exc
-                if ("503" in msg or "504" in msg or "UNAVAILABLE" in msg or "DEADLINE" in msg) and idx + 1 < len(models_to_try):
+                if any(tok in msg for tok in ("429", "503", "504", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE")):
+                    self._model_cooldown_until[model_name] = current + 120.0
                     last_exc = exc
-                    continue
-                if "503" in msg or "504" in msg or "UNAVAILABLE" in msg or "DEADLINE" in msg:
+                    if has_next:
+                        continue
                     raise VisionQuotaError("I need a short rest.") from exc
                 raise VisionError("vision_error", f"Vision analysis failed: {msg}") from exc
 

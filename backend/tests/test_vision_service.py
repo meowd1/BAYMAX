@@ -97,10 +97,59 @@ def test_analyze_food_and_rpm_cap() -> None:
 
 
 def test_analyze_handles_missing_frame_and_429() -> None:
-    svc = VisionService(Settings(), client=_FakeGenAIClient(RuntimeError("429 RESOURCE_EXHAUSTED")))
+    svc = VisionService(
+        Settings(gemini_vision_fallback_model=""),
+        client=_FakeGenAIClient(RuntimeError("429 RESOURCE_EXHAUSTED")),
+    )
     with pytest.raises(VisionNoFrameError):
         asyncio.run(svc.analyze("bx-EMPTY", "describe", now=10.0))
 
     svc.ingest_frame("bx-429", _make_jpeg(), now=10.0)
     with pytest.raises(VisionQuotaError):
         asyncio.run(svc.analyze("bx-429", "describe", now=11.0))
+
+
+class _ModelSwitchingModels:
+    def __init__(self) -> None:
+        self.called_models: list[str] = []
+
+    async def generate_content(self, *, model: str, **_kwargs):
+        self.called_models.append(model)
+        if model == "gemini-3.8-flash":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return SimpleNamespace(
+            text=json.dumps(
+                {
+                    "summary": "A coffee mug on a desk.",
+                    "key_objects": ["mug"],
+                    "scene_quality": "ok",
+                    "captured_at": 0.0,
+                }
+            )
+        )
+
+
+def test_analyze_falls_back_on_429_and_cools_down_primary() -> None:
+    models = _ModelSwitchingModels()
+    svc = VisionService(
+        Settings(
+            gemini_vision_model="gemini-3.8-flash",
+            gemini_vision_fallback_model="gemini-3.5-flash-lite",
+            vision_analysis_min_interval_ms=0,
+        ),
+        client=SimpleNamespace(aio=SimpleNamespace(models=models)),
+    )
+    svc.ingest_frame("bx-FB", _make_jpeg(), now=100.0)
+    res1 = asyncio.run(svc.analyze("bx-FB", "describe", now=100.5))
+    assert "coffee mug" in res1["filtered_summary"]
+    assert models.called_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+    # Second call skips cooled-down primary directly
+    svc.ingest_frame("bx-FB", _make_jpeg((10, 20, 30)), now=101.0)
+    res2 = asyncio.run(svc.analyze("bx-FB", "describe", now=101.5))
+    assert "coffee mug" in res2["filtered_summary"]
+    assert models.called_models == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]

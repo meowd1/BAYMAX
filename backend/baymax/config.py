@@ -49,7 +49,7 @@ class Settings(BaseModel):
 
     # Vision ("eyes" via google-genai in FastAPI)
     gemini_vision_model: str = "gemini-3.8-flash"
-    gemini_vision_fallback_model: str = "gemini-3.6-flash"
+    gemini_vision_fallback_model: str = "gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash"
     vision_max_fps: float = 1.0
     vision_analysis_min_interval_ms: int = 1500
     guide_alert_cooldown_ms: int = 4000
@@ -108,9 +108,10 @@ def get_settings() -> Settings:
         gemini_vision_model=os.getenv("GEMINI_VISION_MODEL", "gemini-3.8-flash").strip()
         or "gemini-3.8-flash",
         gemini_vision_fallback_model=os.getenv(
-            "GEMINI_VISION_FALLBACK_MODEL", "gemini-3.6-flash"
+            "GEMINI_VISION_FALLBACK_MODEL",
+            "gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash",
         ).strip()
-        or "gemini-3.6-flash",
+        or "gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash",
         vision_max_fps=float(os.getenv("VISION_MAX_FPS", "1")),
         vision_analysis_min_interval_ms=int(os.getenv("VISION_ANALYSIS_MIN_INTERVAL_MS", "1500")),
         guide_alert_cooldown_ms=int(os.getenv("GUIDE_ALERT_COOLDOWN_MS", "4000")),
