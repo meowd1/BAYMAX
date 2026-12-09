@@ -23,6 +23,9 @@ def _resolve_db_path(raw: str) -> str:
     p = Path(raw)
     if p.is_absolute():
         return str(p)
+    # Vercel serverless filesystems are read-only outside /tmp.
+    if os.getenv("VERCEL") == "1":
+        return str((Path("/tmp") / p).resolve())
     return str((_BACKEND_DIR / p).resolve())
 
 

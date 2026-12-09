@@ -45,7 +45,11 @@ async def create_session(request: Request) -> dict[str, str]:
     pair_code = pairings.create(room)
     judge_token, _ = mint_livekit_token(cfg, room=room, role="judge", include_dispatch=False)
     vision_token = mint_vision_token(cfg, room=room, role="judge")
-    origin = str(request.headers.get("origin") or cfg.frontend_origin).rstrip("/")
+    origin = str(request.headers.get("origin") or "").rstrip("/")
+    if not origin:
+        forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+        forwarded_proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+        origin = f"{forwarded_proto}://{forwarded_host}".rstrip("/") if forwarded_host else cfg.frontend_origin.rstrip("/")
     phone_url = f"{origin}/?room={room}&pair={pair_code}"
     return {
         "room": room,

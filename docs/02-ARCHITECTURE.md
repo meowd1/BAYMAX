@@ -54,7 +54,7 @@ flowchart LR
 | Frontend | Next.js App Router + TS + Tailwind | Fast; single-origin HTTPS via `cloudflared` + proxy | — |
 | Gestures | MediaPipe Tasks Vision GestureRecognizer in browser | Local only; runs when vision stream is off | Tap / voice only |
 | Orb & accessibility | DOM/SVG/CSS + `requestAnimationFrame` + Web Audio earcons + Vibration + WakeLock + Black screen | 60 fps, zero WebGL, accessible with TalkBack/VoiceOver | — |
-| Hosting (demo) | Local FastAPI (`:8000`) + Next.js (`:3000`) with single-origin HTTP+WS proxy for `cloudflared` | One HTTPS+WSS origin (`wss://.../ws/*`, `https://.../api/*`), no CORS | Separate tunnels if needed |
+| Hosting (demo) | Local FastAPI (`:8000`) + Next.js (`:3000`) with single-origin HTTP+WS proxy for `cloudflared`; Vercel Services (`vercel.json`: `backend` FastAPI `main:app` + `web` Next.js) | One HTTPS+WSS origin (`wss://.../ws/*`, `https://.../api/*`), no CORS; note persistent `baymax.agent.worker` runs separately outside Vercel Functions | Render/Fly for stateful single-node FastAPI + worker |
 
 ## 3. Repository layout
 ```

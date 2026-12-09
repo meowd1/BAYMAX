@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -43,9 +44,15 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="BAYMAX API", version="0.2.0", lifespan=lifespan)
 
+    allowed_origins = [settings.frontend_origin]
+    for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = os.getenv(env_key, "").strip()
+        if host:
+            allowed_origins.append(f"https://{host}")
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.frontend_origin],
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

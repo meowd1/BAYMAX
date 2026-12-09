@@ -28,6 +28,9 @@ target-version = "py311"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.vercel]
+entrypoint = "main:app"
+
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
