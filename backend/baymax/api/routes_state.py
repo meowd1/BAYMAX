@@ -20,6 +20,7 @@ from baymax.config import get_settings
 from baymax.core.events_log import list_events
 from baymax.core.memory import forget_memory, list_memories
 from baymax.core.mood import list_moods_today
+from baymax.core.profile import get_profile_flags
 from baymax.core.reminders import list_reminders
 from baymax.core.summary import get_daily_summary
 from baymax.core.water import get_water_status
@@ -139,6 +140,7 @@ async def get_today_state(
         "summary_hint": summary,
         "guide_state": guide_state,
         "alerts": alerts,
+        "location_enabled": get_profile_flags(db_path)["location_enabled"],
     }
 
 

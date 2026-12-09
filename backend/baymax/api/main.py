@@ -8,11 +8,13 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from baymax.api.routes_location import router as location_router
 from baymax.api.routes_state import router as state_router
 from baymax.api.routes_vision import router as vision_router
 from baymax.api.tokens import PairingStore
 from baymax.config import get_settings
 from baymax.core.db import check_db, migrate
+from baymax.location.service import LocationService
 from baymax.vision.guardian import GuardianManager, VisionHub
 from baymax.vision.service import VisionService
 
@@ -34,6 +36,7 @@ async def lifespan(app: FastAPI):
     app.state.vision = vision
     app.state.vision_hub = hub
     app.state.guardian = guardian
+    app.state.location = LocationService(settings)
     try:
         yield
     finally:
@@ -76,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(state_router)
     app.include_router(vision_router)
+    app.include_router(location_router)
     return app
 
 

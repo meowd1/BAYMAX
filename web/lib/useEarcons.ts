@@ -11,17 +11,18 @@ export type EarconKind =
   | "alert_stop"
   | "error";
 
+/** Distinct Android vibration patterns (stop = strongest). */
 const HAPTICS: Record<EarconKind, number[]> = {
-  connected: [30],
-  listening: [15],
-  guiding_on: [40, 40, 40],
-  guiding_off: [30],
-  alert_caution: [80],
-  alert_stop: [140, 60, 140],
-  error: [60, 40, 60],
+  connected: [35],
+  listening: [18],
+  guiding_on: [45, 45, 45],
+  guiding_off: [35],
+  alert_caution: [100, 40, 100],
+  alert_stop: [220, 70, 220, 70, 220],
+  error: [70, 40, 70],
 };
 
-/** Synthesizes gentle Web Audio earcons and triggers matching haptics (no external audio assets). */
+/** Synthesizes gentle Web Audio earcons and triggers matching Android haptics. */
 export function useEarcons() {
   const ctxRef = useRef<AudioContext | null>(null);
 
@@ -69,7 +70,11 @@ export function useEarcons() {
   const trigger = useCallback(
     (kind: EarconKind) => {
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        navigator.vibrate(HAPTICS[kind]);
+        try {
+          navigator.vibrate(HAPTICS[kind]);
+        } catch {
+          // ignore if blocked before gesture
+        }
       }
       const ctx = ensureContext();
       if (!ctx) return;
@@ -92,11 +97,13 @@ export function useEarcons() {
           playTone(ctx, 392, 0.1, 0.16, 0.06);
           break;
         case "alert_caution":
-          playTone(ctx, 660, 0, 0.16, 0.09, "triangle");
+          playTone(ctx, 660, 0, 0.14, 0.09, "triangle");
+          playTone(ctx, 660, 0.17, 0.14, 0.09, "triangle");
           break;
         case "alert_stop":
-          playTone(ctx, 880, 0, 0.14, 0.12, "triangle");
-          playTone(ctx, 880, 0.16, 0.18, 0.12, "triangle");
+          playTone(ctx, 880, 0, 0.14, 0.13, "triangle");
+          playTone(ctx, 880, 0.17, 0.14, 0.13, "triangle");
+          playTone(ctx, 880, 0.34, 0.2, 0.13, "triangle");
           break;
         case "error":
           playTone(ctx, 330, 0, 0.15, 0.07);

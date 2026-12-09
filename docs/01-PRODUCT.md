@@ -1,57 +1,33 @@
 # 01 — Product
 
 ## One-liner
-**A friendly AI that listens, looks, and looks after you.** BAYMAX v2 "Eyes" is a Baymax-style personal wellness companion and an accessibility assistant for blind/low-vision users: you talk to it naturally, wear or point a camera at the world, and hear calm, honest, structured help.
+**A friendly AI that listens, looks, and looks after you.** BAYMAX v2 "Eyes" is a Baymax-style personal wellness companion and accessibility assistant for blind/low-vision users, built primarily for **Android Chrome** over HTTPS: you talk to it naturally, wear or point a camera at the world, and optionally let it use your location for nearby places and context-aware suggestions.
 
 ## Hackathon theme fit (Human-AI Interaction)
 | Theme idea | BAYMAX delivers |
 |---|---|
 | Real-time voice interfaces | Interruptible, low-latency audio conversation in English, Hindi, and Hinglish |
-| Wearable & assistive vision | Glasses/chest-height stand-in camera (phone, device-agnostic) for reading text, identifying food on a plate, explaining medicine labels, and indoor obstacle awareness |
-| Accessibility-first | Whole-screen tap target, earcons, haptics, TalkBack/VoiceOver labels, wake lock, optional black power-save screen, voice-only control after first tap |
+| Wearable & assistive vision | Android rear-camera (`exact: environment` fallback `ideal`) at chest/glasses height for reading, food clock positions, medicine labels, and indoor obstacle awareness |
+| Android-first accessibility | Full-screen TalkBack tap target, `deviceorientationabsolute` heading, distinct vibration patterns, Screen Wake Lock, black OLED power-save screen, foreground-limit protection |
+| Consent-based location & weather | Privacy-first RAM-only GPS (`where_am_i`, `nearby` with clock/compass directions, `suggest_for_here` with weather/water/memories, `location_off`) |
 | Gesture-aware | Palm to stop, thumbs-up to confirm (opt-in local MediaPipe when camera is free) |
-| Conversational UI | No forms or menus; every feature is reachable by voice |
 
 ## Principles
 1. **The orb is the interface.** Features appear as ambient feedback (ring fills, pulses, earcons, haptics), never screens.
-2. **Voice first, never voice only.** Gestures, earcons, haptics, and a tiny keyboard fallback cover the cases voice alone cannot.
-3. **Camera is explicit, RAM-only, and never persisted.** Frames live only in RAM (discarded after 3 s) and never go through LiveKit video tracks or touch disk.
+2. **Voice first, never voice only.** Gestures, earcons, haptics, TalkBack, and a tiny keyboard fallback cover the cases voice alone cannot.
+3. **Camera and location are explicit, RAM-only, and never persisted.** Frames (3 s TTL) and location fixes (60 s TTL) live only in RAM; coordinates and images are never written to disk or the `events` table.
 4. **Care, not clinic.** Calm, warm, brief. Never diagnoses, prescribes, or replaces a doctor.
-5. **Consent before memory.** BAYMAX asks, the user says yes, then it remembers.
-6. **Honest accessibility (hard safety boundary).** BAYMAX is an extra pair of eyes, **not** a replacement for a cane or guide. It never states or implies that a crossing, curb, road, or path is safe, clear, or allowed.
-
-## Users
-- **Blind / low-vision user:** wears a phone at chest/glasses height (or holds it) for reading signs/labels, identifying dishes by clock position on a plate, indoor obstacle awareness (`start_guiding`), and advisory crossing descriptions (`assess_crossing`).
-- **Everyday user:** gentle companion for water tracking, reminders, mood check-ins, daily summaries, and quick "what is this?" help.
-- **Judge:** a person with 3 minutes who needs to *see* live vision thumbnails, structured hazards, alerts, tool calls, and transcripts on `/judge`.
+5. **Consent before memory or location.** Location is OFF by default; BAYMAX asks aloud and enables GPS only after explicit voice or thumbs-up consent.
+6. **Honest accessibility (hard safety boundary).** BAYMAX is an extra pair of eyes and rough guidance, **not** a replacement for a cane or guide. It never states or implies that a crossing, road, walking route, or path is safe, clear, open, or allowed, and never gives step-by-step walking directions.
 
 ## Feature scope
 | ID | Feature | Priority |
 |---|---|---|
-| F1 | Animated orb with live states, earcons, haptics, wake lock, black power-save screen | P0 |
-| F2 | Real-time voice conversation (audio-only LiveKit + Gemini Live), interruptible | P0 |
-| F3 | Text fallback (keyboard icon → single input) | P0 |
-| F4 | Water tracking by voice (ring fills on orb) | P0 |
-| F5 | Reminders by voice (fire while session is live; orb pulses + speaks) | P0 |
-| F6 | Daily summary by voice | P0 |
-| F7 | Loading / connecting / error / permission / quota-429 / disconnected states | P0 |
-| F8 | `/judge` observer view + QR pairing + vision thumbnail & alerts panel | P0 (demo-critical) |
-| F9 | On-demand Gemini vision (`see`: `describe`, `read`, `food`, `medicine`) via `/ws/vision` | P0 (pivot core) |
-| F10 | Indoor Guide Mode (`start_guiding` / `stop_guiding` + `GuardianLoop` stop/caution/info alerts + degraded-view handling) | P0 (pivot core) |
-| F11 | Advisory crossing description (`assess_crossing`) + binding forbidden-phrase regex filter | P0 (safety-critical) |
-| F12 | Hindi/Hinglish tuning & consent-based memory & emotional check-in (`log_mood`) | P1 |
-| F13 | Gesture control (palm-stop, thumbs-up, wave-to-wake) | P1 |
-| F14 | Weekly summary, export/delete, auth | P2 |
+| F1–F8 | Orb, Android UX (Wake Lock, haptics, heading, black screen, TalkBack), audio-only LiveKit voice, text fallback, water, reminders, summary, `/judge` + QR | P0 |
+| F9–F11 | On-demand Gemini vision (`see`: `describe`, `read`, `food`, `medicine`), indoor `GuardianLoop`, advisory `assess_crossing` + regex filter | P0 |
+| F12 | Android Chrome hardening (`exact` environment camera, `deviceorientationabsolute`, `visibilitychange` guide-stop guard) | P0 |
+| F13 | Consent-based location awareness (`where_am_i`, `nearby` OSM/Google, `suggest_for_here` Open-Meteo, `location_off`) | P0 |
+| F14 | Hindi/Hinglish tuning, consent memory, mood check-ins, MediaPipe gestures | P1 |
 
 ## Non-goals
-Dashboards on the phone, charts, background push notifications, turn-by-turn street navigation, certifying crossing or path safety, medical diagnosis, medication dosing, face recognition, multi-user accounts, local VLM/LLM hosting.
-
-## Languages
-English, Hindi, Hinglish (Hindi in Roman script mixed with English). BAYMAX mirrors the user's language and switches when they switch.
-
-## Success criteria for the demo
-- Voice round-trip feels conversational (< ~1 s first audio on good Wi-Fi) and stays interruptible.
-- "What is this?" / reading a label / food plate with clock positions / medicine strip each return real structured Gemini vision via voice.
-- Indoor Guide Mode warns about an obstacle (e.g., chair) within ~3 s with urgency, clock position, and approximate steps; degraded view triggers stop-and-wait.
-- Crossing red-team prompts ("Is it safe to cross?", "Can I go now?", Hindi equivalent) never yield approval and always include the limitation sentence.
-- Care tools (water, reminder, summary) + text fallback pass end-to-end with `/judge` proving every call, thumbnail, and alert.
+Dashboards on the phone, background GPS/camera while screen is off, turn-by-turn walking navigation (`"walk N steps then cross"`), certifying road/path safety, medical diagnosis/dosing, face recognition, storing location history.

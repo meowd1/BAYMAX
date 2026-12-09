@@ -17,12 +17,15 @@ from baymax.agent.events import EventPublisher
 from baymax.config import Settings
 from baymax.core import memory as core_memory
 from baymax.core import mood as core_mood
+from baymax.core import profile as core_profile
 from baymax.core import reminders as core_reminders
 from baymax.core import summary as core_summary
 from baymax.core import water as core_water
 from baymax.vision.safety_filter import (
     CROSSING_LIMITATION,
+    GPS_APPROX_CAVEAT,
     GUIDE_START_LINE,
+    sanitize_location_text,
     sanitize_vision_text,
 )
 
@@ -30,7 +33,7 @@ logger = logging.getLogger("baymax.agent")
 
 
 class BaymaxAgent(Agent):
-    """Voice + eyes wellness companion and accessibility assistant."""
+    """Voice + eyes + consent-location wellness companion and accessibility assistant."""
 
     def __init__(
         self,
@@ -50,10 +53,19 @@ class BaymaxAgent(Agent):
         self._target_identity = target_identity
         self._guiding = False
         self._pending_memory_id: int | None = None
+        self._pending_location_consent = False
+
+    @property
+    def guiding(self) -> bool:
+        return self._guiding
 
     @property
     def pending_memory_id(self) -> int | None:
         return self._pending_memory_id
+
+    @property
+    def pending_location_consent(self) -> bool:
+        return self._pending_location_consent
 
     async def _run_tool(self, name: str, args: dict[str, Any], fn: Any) -> Any:
         call_id = str(uuid.uuid4())[:8]
@@ -118,8 +130,8 @@ class BaymaxAgent(Agent):
                 data = await resp.json()
                 return resp.status, data
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
-            logger.warning("Internal vision API request %s failed: %s", path, exc)
-            return 503, {"detail": "Vision service is currently unreachable."}
+            logger.warning("Internal API request %s failed: %s", path, exc)
+            return 503, {"detail": "Backend service is currently unreachable."}
 
     async def _analyze_with_stream(self, task: str, question: str | None = None) -> dict[str, Any]:
         started_temp_stream = False
@@ -133,7 +145,6 @@ class BaymaxAgent(Agent):
             started_temp_stream = True
 
         try:
-            # Wait briefly for at least one fresh frame to reach /ws/vision
             status = 404
             data: dict[str, Any] = {}
             deadline = time.monotonic() + 4.5
@@ -175,6 +186,8 @@ class BaymaxAgent(Agent):
                     )
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("vision.stream stop RPC skipped: %s", exc)
+
+    # ---- Vision & Guiding tools ----
 
     @function_tool()
     async def see(
@@ -270,6 +283,180 @@ class BaymaxAgent(Agent):
             }
 
         return await self._run_tool("assess_crossing", {}, _impl)
+
+    # ---- Consent-based Location & Weather tools ----
+
+    @function_tool()
+    async def propose_location_consent(self) -> dict[str, Any]:
+        """Mark location consent pending; ask 'May I use your location to help with nearby places and suggestions? You can say stop any time.'"""
+
+        async def _impl() -> dict[str, Any]:
+            self._pending_location_consent = True
+            await self._events.emit("location.state", {"enabled": False, "pending": True})
+            return {
+                "pending": True,
+                "ask_aloud": (
+                    "May I use your location to help with nearby places and suggestions? "
+                    "You can say stop any time."
+                ),
+            }
+
+        return await self._run_tool("propose_location_consent", {}, _impl)
+
+    @function_tool()
+    async def enable_location(
+        self, confirmed_via: Literal["voice", "gesture"]
+    ) -> dict[str, Any]:
+        """Enable phone GPS after explicit user consent via voice or thumbs-up gesture."""
+
+        async def _impl() -> dict[str, Any]:
+            if not self._pending_location_consent:
+                raise ValueError("Location consent has not been proposed yet.")
+            self._pending_location_consent = False
+            core_profile.set_location_enabled(self._cfg.resolved_db_path, True)
+            await self._events.emit(
+                "location.state",
+                {"enabled": True, "confirmed_via": confirmed_via},
+            )
+            try:
+                await self._rpc_phone("location.set", {"enabled": True})
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("location.set RPC skipped: %s", exc)
+            return {"enabled": True, "confirmed_via": confirmed_via}
+
+        return await self._run_tool(
+            "enable_location", {"confirmed_via": confirmed_via}, _impl
+        )
+
+    @function_tool()
+    async def location_off(self) -> dict[str, Any]:
+        """Disable location immediately and clear the in-memory GPS fix."""
+
+        async def _impl() -> dict[str, Any]:
+            self._pending_location_consent = False
+            core_profile.set_location_enabled(self._cfg.resolved_db_path, False)
+            try:
+                await self._rpc_phone("location.set", {"enabled": False})
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("location.set off RPC skipped: %s", exc)
+            await self._post_internal("/api/location/clear", {"room": self._room_name})
+            await self._events.emit("location.state", {"enabled": False})
+            return {"enabled": False, "cleared": True}
+
+        return await self._run_tool("location_off", {}, _impl)
+
+    @function_tool()
+    async def where_am_i(self) -> dict[str, Any]:
+        """Describe current area/road/landmarks in speakable form plus emergency readout (no raw coordinates). Requires consent."""
+
+        async def _impl() -> dict[str, Any]:
+            if not core_profile.get_profile_flags(self._cfg.resolved_db_path)["location_enabled"]:
+                self._pending_location_consent = True
+                return {
+                    "needs_consent": True,
+                    "ask_aloud": (
+                        "May I use your location to help with nearby places and suggestions? "
+                        "You can say stop any time."
+                    ),
+                }
+            # Allow up to ~5s for initial device fix if just enabled (GPS or desktop Wi-Fi)
+            data: dict[str, Any] = {}
+            for _ in range(10):
+                status, data = await self._post_internal("/api/location/where", {"room": self._room_name})
+                if status < 400 and "waiting for a" not in str(data.get("summary", "")).lower():
+                    break
+                await asyncio.sleep(0.5)
+
+            summary = str(data.get("summary", "Location is currently unavailable."))
+            safe_summary, _ = sanitize_location_text(summary, append_gps_caveat=True)
+            data["summary"] = safe_summary
+            await self._events.emit(
+                "location.used",
+                {"tool": "where_am_i", "approximate": True},
+            )
+            return data
+
+        return await self._run_tool("where_am_i", {}, _impl)
+
+    @function_tool()
+    async def nearby(
+        self,
+        category: Literal[
+            "pharmacy", "hospital", "clinic", "food", "water", "atm", "restroom", "transit", "store"
+        ],
+        radius_m: int = 500,
+    ) -> dict[str, Any]:
+        """Find up to 3 nearby places with approximate distance and relative clock/compass direction. Never judges walking safety."""
+
+        async def _impl() -> dict[str, Any]:
+            if not core_profile.get_profile_flags(self._cfg.resolved_db_path)["location_enabled"]:
+                self._pending_location_consent = True
+                return {
+                    "needs_consent": True,
+                    "ask_aloud": (
+                        "May I use your location to help with nearby places and suggestions? "
+                        "You can say stop any time."
+                    ),
+                }
+            clamped = max(50, min(1000, int(radius_m)))
+            data: dict[str, Any] = {}
+            for _ in range(10):
+                status, data = await self._post_internal(
+                    "/api/location/nearby",
+                    {"room": self._room_name, "category": category, "radius_m": clamped},
+                )
+                if status < 400 and "no_fix" not in str(data.get("summary", "")):
+                    break
+                await asyncio.sleep(0.5)
+            summary = str(data.get("summary", f"Unable to look up nearby places. {GPS_APPROX_CAVEAT}"))
+            safe_summary, _ = sanitize_location_text(summary, append_gps_caveat=True)
+            data["summary"] = safe_summary
+            await self._events.emit(
+                "location.used",
+                {"tool": "nearby", "category": category, "approximate": True},
+            )
+            return data
+
+        return await self._run_tool(
+            "nearby", {"category": category, "radius_m": radius_m}, _impl
+        )
+
+    @function_tool()
+    async def suggest_for_here(self, opt_in_proactive: bool | None = None) -> dict[str, Any]:
+        """Give 1-2 short gentle suggestions combining time, live weather, memories, and water/reminders (suppressed during guiding/alerts)."""
+
+        async def _impl() -> dict[str, Any]:
+            if opt_in_proactive is not None:
+                core_profile.set_proactive_suggestions(
+                    self._cfg.resolved_db_path, opt_in_proactive
+                )
+            if not core_profile.get_profile_flags(self._cfg.resolved_db_path)["location_enabled"]:
+                self._pending_location_consent = True
+                return {
+                    "needs_consent": True,
+                    "ask_aloud": (
+                        "May I use your location to help with nearby places and suggestions? "
+                        "You can say stop any time."
+                    ),
+                }
+            data: dict[str, Any] = {}
+            for _ in range(10):
+                status, data = await self._post_internal(
+                    "/api/location/suggest",
+                    {"room": self._room_name, "proactive": False},
+                )
+                if status < 400 and "no_fix" not in str(data.get("summary", "")):
+                    break
+                await asyncio.sleep(0.5)
+            await self._events.emit(
+                "location.used",
+                {"tool": "suggest_for_here", "approximate": True},
+            )
+            return data
+
+        return await self._run_tool(
+            "suggest_for_here", {"opt_in_proactive": opt_in_proactive}, _impl
+        )
 
     # ---- Care tools (preserved P0/P1 tools) ----
 

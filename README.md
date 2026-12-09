@@ -8,42 +8,50 @@ Built for the **Human-AI Interaction** challenge: *rethink the interface between
 ## Two surfaces, one BAYMAX
 | Surface | Route | Purpose |
 |---|---|---|
-| **Phone (the product)** | `/` | Full-screen orb. Voice, camera, gestures. Nothing else. |
-| **Laptop (behind the glass)** | `/judge` | Observer-only. Mirrors the orb and shows live transcript, tool calls, today's state, what BAYMAX sees, latency. Has the pairing QR. |
+| **Android Phone (primary product)** | `/` | Full-screen orb + optional black power-save screen. Voice, wearable camera, heading, haptics, consent-based location. |
+| **Laptop (behind the glass)** | `/judge` | Observer-only. Mirrors the orb and shows live transcript, tool calls, today's state, vision thumbnail/alerts, latency, pairing QR. |
 
 ## What it does
-- **Voice** — real-time, interruptible conversation in English, Hindi and Hinglish.
-- **Vision** — "what is this?", "read this label", "what's in front of me?" (general explanation only; never diagnosis).
+- **Voice** — real-time, interruptible conversation in English, Hindi and Hinglish (audio-only LiveKit + Gemini Live).
+- **Vision** — "what is this?", "read this label", "what's on my plate?", indoor obstacle guiding (`start_guiding`), and advisory-only crossing descriptions (`assess_crossing`).
+- **Location & Weather (consent-first)** — "where am I?", "what pharmacy is nearby?", and context-aware suggestions (OpenStreetMap Nominatim/Overpass + Open-Meteo).
 - **Gesture** — raised palm = stop talking, thumbs-up = yes, wave = wake.
 - **Care tools by voice** — water tracking, reminders, emotional check-ins, daily summary, consent-based memory.
+
+## Android Chrome Setup (Primary Device)
+1. **Use HTTPS:** Expose the local web+WS proxy via `cloudflared tunnel --url http://localhost:3000` (or deploy with persistent backend).
+2. **Chrome Battery:** Set Android **App info → Chrome → Battery → Unrestricted** so audio/mic stay stable.
+3. **Disable Data Saver:** Turn off Chrome Lite/Data Saver so WebSockets (`/ws/vision`) and WebRTC audio are not throttled.
+4. **Fullscreen App Mode:** Open `/` in Chrome → **⋮ → Add to Home screen** for distraction-free fullscreen use.
+5. **Power & Screen:** Keep the phone plugged into a power bank when guiding; use the black power-save screen (double-tap) while keeping the screen ON (browsers pause camera/mic/GPS if the screen turns off or Chrome is backgrounded).
+6. **TalkBack:** Tested with Android TalkBack on — the entire screen is the primary tap target; no feature requires tapping a small control.
 
 ## Quickstart
 Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node 20+, a LiveKit Cloud project, a Gemini API key, `cloudflared` (phone HTTPS).
 
-```bash
-cp .env.example .env            # fill in keys (see docs/02-ARCHITECTURE.md → Environment)
-cd backend && uv sync
-uv run uvicorn baymax.api.main:app --port 8000 --reload      # terminal 1
-uv run python -m baymax.agent.worker dev                      # terminal 2
-cd ../web && npm install && npm run dev                       # terminal 3
-cloudflared tunnel --url http://localhost:3000                # terminal 4 (phone needs HTTPS)
+```powershell
+copy .env.example .env            # fill in keys (see docs/02-ARCHITECTURE.md)
+cd backend; uv sync
+cd ..
+powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
+# Terminal 4 (phone HTTPS/WSS):
+cloudflared tunnel --url http://localhost:3000
 ```
-Open `http://localhost:3000/judge` on the laptop, scan the QR with the phone, tap the orb.
+Open `http://localhost:3000/judge` on the laptop, scan the QR with the Android phone, tap anywhere on screen.
 
 ## Docs
 | File | Contents |
 |---|---|
-| `AGENTS.md` | Rules for the coding agent (Antigravity loads this automatically) |
+| `AGENTS.md` | Rules for the coding agent |
 | `docs/01-PRODUCT.md` | Vision, users, scope, priorities |
-| `docs/02-ARCHITECTURE.md` | System design, tech choices, flows, env, deployment |
-| `docs/03-PROTOCOL.md` | Events, RPC, REST, DB schema, agent tools |
-| `docs/04-PERSONA-AND-SAFETY.md` | Persona, system prompt, safety policy, red-team tests |
-| `docs/05-UX-AND-ORB.md` | Orb spec, states, gestures, judge view |
-| `docs/06-BUILD-PLAN.md` | Phased plan with gates and checklists |
+| `docs/02-ARCHITECTURE.md` | System design, tech choices, location/weather architecture |
+| `docs/03-PROTOCOL.md` | Events, WS, RPC, REST, DB schema, agent & location tools |
+| `docs/04-PERSONA-AND-SAFETY.md` | Persona, system prompt, binding safety policy, red-team tests |
+| `docs/05-UX-AND-ORB.md` | Orb spec, Android UX, haptics, gestures, judge view |
+| `docs/06-BUILD-PLAN.md` | Phased plan with gates, checklists, and Android checklist |
 | `docs/07-DEMO-AND-RISKS.md` | Demo script, backup plan, risks, judge Q&A |
+| `docs/08-VISION-AND-QUOTAS.md` | Gemini vision, OSM/Open-Meteo/Google Places policies & quotas |
+| `docs/09-ACCESSIBILITY-AND-SAFETY-TESTS.md` | Wearable accessibility & safety red-team verification |
 
 ## Disclaimer
-BAYMAX is a wellness companion, not a medical device. It does not diagnose, prescribe, or replace a doctor.
-
-## Name & IP note
-"Baymax" is a Disney character name. It is used here as a working codename. The visual identity is original (white orb, two black ovals). Consider a distinct public name before any release.
+BAYMAX is a wellness companion and an extra pair of eyes — not a medical device, not a replacement for your cane or guide, and never certifies crossing, path, or location safety.

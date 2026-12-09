@@ -77,6 +77,13 @@ export function TodayState({ state }: TodayStateProps) {
             ))}
           </ul>
         )}
+
+        <h3 className="mb-1 mt-3 font-semibold uppercase tracking-wider text-neutral-500">
+          Location consent
+        </h3>
+        <div className="font-mono text-[11px] text-neutral-700">
+          {state.location_enabled ? "ON (RAM-only, never stored)" : "OFF"}
+        </div>
       </div>
     </section>
   );

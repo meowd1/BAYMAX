@@ -185,6 +185,7 @@ export interface TodayStateResponse {
   summary_hint: Record<string, unknown>;
   guide_state: GuideState;
   alerts: GuideAlert[];
+  location_enabled?: boolean;
 }
 
 export interface VisionStreamRpcPayload {
@@ -193,8 +194,21 @@ export interface VisionStreamRpcPayload {
   fps?: number;
 }
 
+export interface LocationSetRpcPayload {
+  enabled: boolean;
+}
+
 export interface UiPulseRpcPayload {
-  kind: "water" | "reminder" | "care" | "guide" | "alert";
+  kind: "water" | "reminder" | "care" | "guide" | "caution" | "stop" | "alert";
+}
+
+export interface LocationFixPayload {
+  lat: number;
+  lon: number;
+  accuracy_m: number;
+  speed: number | null;
+  heading: number | null;
+  ts: number;
 }
 
 export type OrbOverlay =

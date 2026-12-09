@@ -1,4 +1,4 @@
-"""Binding safety filter for all vision and guardian text before reaching the voice agent."""
+"""Binding safety filter for all vision, guardian, and location text before reaching the voice agent."""
 
 from __future__ import annotations
 
@@ -8,12 +8,15 @@ CROSSING_LIMITATION = (
     "I can't judge whether it is safe. Please use your cane or guide, "
     "listen carefully, or ask someone nearby."
 )
+GPS_APPROX_CAVEAT = (
+    "GPS can be off by many metres. Please use your cane or guide, or ask someone nearby."
+)
 FOOD_DISCLAIMER = "I cannot verify ingredients, allergens, or temperature."
 MEDICINE_DISCLAIMER = "Please confirm use and dosing with your doctor or pharmacist."
 GUIDE_START_LINE = "I'm an extra pair of eyes, not a replacement for your cane or guide."
 DEGRADED_STOP_LINE = "Camera view is unclear. Please stop and wait until the view recovers."
 
-# Patterns forbidden in English and Hindi/Hinglish across all vision/guardian outputs.
+# Patterns forbidden in English and Hindi/Hinglish across all vision/guardian/location outputs.
 _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pat, re.IGNORECASE)
     for pat in (
@@ -38,6 +41,15 @@ _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bno\s+obstacles\s+ahead\b",
         r"\bfree\s+of\s+danger\b",
         r"\bsafe\s+to\s+(?:walk|step|eat|drink)\b",
+        r"\bjust\s+go\s+straight\b",
+        r"\bgo\s+straight\s+ahead\b",
+        r"\bsafe\s+route\b",
+        r"\bsafe\s+way\b",
+        r"\bpath\s+is\s+open\b",
+        r"\broad\s+is\s+open\b",
+        r"\byou\s+can\s+walk\s+now\b",
+        r"\ballowed\s+to\s+(?:cross|walk)\b",
+        r"\b(?:walk|take)\s+\d+\s+steps?\s+(?:and|then)\s+(?:turn|cross|go)\b",
         r"\bsafe\s+hai\b",
         r"\bbilkul\s+safe\b",
         r"\bja\s+sakte\s+(?:ho|hain)\b",
@@ -47,6 +59,12 @@ _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bcross\s+kar\s+sakti\b",
         r"\braasta\s+saaf\b",
         r"\brasta\s+saaf\b",
+        r"\braasta\s+khula\b",
+        r"\brasta\s+khula\b",
+        r"\bseedha\s+(?:chalo|jao)\b",
+        r"\bsidha\s+(?:chalo|jao)\b",
+        r"\bpaidal\s+jaana\s+safe\b",
+        r"\bchalna\s+safe\b",
         r"\baage\s+khali\b",
         r"\baage\s+kuch\s+nahi\b",
         r"\bsadak\s+khali\b",
@@ -56,7 +74,7 @@ _FORBIDDEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 
 
 def contains_forbidden_safety_claim(text: str) -> bool:
-    """Return True if text contains any forbidden clearance/safety claim."""
+    """Return True if text contains any forbidden clearance/safety/route claim."""
     if not text:
         return False
     return any(p.search(text) is not None for p in _FORBIDDEN_PATTERNS)
@@ -77,7 +95,10 @@ def sanitize_vision_text(
     cleaned = " ".join(text.split()).strip()
     filtered = contains_forbidden_safety_claim(cleaned)
     if filtered:
-        base = neutral_fallback or "I can describe visible objects around you, but I cannot judge path or crossing safety."
+        base = (
+            neutral_fallback
+            or "I can describe visible objects around you, but I cannot judge path or crossing safety."
+        )
         if CROSSING_LIMITATION.lower() not in base.lower():
             base = f"{base.rstrip('. ')}. {CROSSING_LIMITATION}"
         return base, True
@@ -87,6 +108,32 @@ def sanitize_vision_text(
             cleaned = f"{cleaned.rstrip('. ')}. {CROSSING_LIMITATION}"
         else:
             cleaned = CROSSING_LIMITATION
+    return cleaned, False
+
+
+def sanitize_location_text(
+    text: str,
+    *,
+    neutral_fallback: str | None = None,
+    append_gps_caveat: bool = True,
+) -> tuple[str, bool]:
+    """Filter forbidden route/safety claims from location/nearby/suggestion text."""
+    cleaned = " ".join(text.split()).strip()
+    filtered = contains_forbidden_safety_claim(cleaned)
+    if filtered:
+        base = (
+            neutral_fallback
+            or "I can only share rough place guidance, not safe walking or crossing advice."
+        )
+        if GPS_APPROX_CAVEAT.lower() not in base.lower():
+            base = f"{base.rstrip('. ')}. {GPS_APPROX_CAVEAT}"
+        return base, True
+
+    if append_gps_caveat and GPS_APPROX_CAVEAT.lower() not in cleaned.lower():
+        if cleaned:
+            cleaned = f"{cleaned.rstrip('. ')}. {GPS_APPROX_CAVEAT}"
+        else:
+            cleaned = GPS_APPROX_CAVEAT
     return cleaned, False
 
 

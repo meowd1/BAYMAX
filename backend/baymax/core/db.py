@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS profile (
   water_goal_ml INTEGER DEFAULT 2000,
   glass_ml INTEGER DEFAULT 250,
   timezone TEXT DEFAULT 'Asia/Kolkata',
+  location_enabled INTEGER DEFAULT 0,
+  proactive_suggestions INTEGER DEFAULT 0,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -115,6 +117,11 @@ def migrate(
     """Idempotently initialize schema and ensure the default demo profile exists."""
     with session_scope(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(profile)").fetchall()}
+        if "location_enabled" not in cols:
+            conn.execute("ALTER TABLE profile ADD COLUMN location_enabled INTEGER DEFAULT 0")
+        if "proactive_suggestions" not in cols:
+            conn.execute("ALTER TABLE profile ADD COLUMN proactive_suggestions INTEGER DEFAULT 0")
         conn.execute(
             """
             INSERT OR IGNORE INTO profile (user_id, water_goal_ml, glass_ml, timezone)

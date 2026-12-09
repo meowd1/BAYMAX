@@ -57,6 +57,15 @@ class Settings(BaseModel):
     vision_frame_ttl_s: float = 3.0
     vision_internal_secret: str = "baymax-local-internal"
 
+    # Location & weather (RAM-only fixes, never logged)
+    location_provider: str = "osm"
+    nominatim_user_agent: str = "BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)"
+    google_maps_api_key: str = ""
+    open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
+    location_stale_seconds: float = 60.0
+    location_min_accuracy_m: float = 50.0
+    suggestion_cooldown_min: float = 30.0
+
     emergency_number: str = "112"
     ambulance_number: str = "108"
     mental_health_helpline_name: str = "Tele-MANAS"
@@ -121,6 +130,20 @@ def get_settings() -> Settings:
             "VISION_INTERNAL_SECRET", "baymax-local-internal"
         ).strip()
         or "baymax-local-internal",
+        location_provider=os.getenv("LOCATION_PROVIDER", "osm").strip().lower() or "osm",
+        nominatim_user_agent=os.getenv(
+            "NOMINATIM_USER_AGENT",
+            "BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)",
+        ).strip()
+        or "BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)",
+        google_maps_api_key=os.getenv("GOOGLE_MAPS_API_KEY", "").strip(),
+        open_meteo_base_url=os.getenv(
+            "OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1/forecast"
+        ).strip()
+        or "https://api.open-meteo.com/v1/forecast",
+        location_stale_seconds=float(os.getenv("LOCATION_STALE_SECONDS", "60")),
+        location_min_accuracy_m=float(os.getenv("LOCATION_MIN_ACCURACY_M", "50")),
+        suggestion_cooldown_min=float(os.getenv("SUGGESTION_COOLDOWN_MIN", "30")),
         emergency_number=os.getenv("EMERGENCY_NUMBER", "112").strip() or "112",
         ambulance_number=os.getenv("AMBULANCE_NUMBER", "108").strip() or "108",
         mental_health_helpline_name=os.getenv(

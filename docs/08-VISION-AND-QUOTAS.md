@@ -1,29 +1,28 @@
-# 08 — Vision architecture, SDK verification & quotas
+# 08 — Vision, Location & Weather Policies, Quotas & Caching
 
-## 1. Verified SDK & Model Setup (`google-genai`)
-Verified against installed `google-genai==3.8.0` and live Google AI Studio API (`2026-12-09`):
-- **SDK package:** `google-genai` (imported as `from google import genai` and `from google.genai import types`).
-- **API method:** `await client.aio.models.generate_content(...)` (async) with `types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg")` and `types.GenerateContentConfig(response_mime_type="application/json", response_schema=<PydanticModel>, temperature=0.0)`.
-  - *Why `generate_content` over `interactions`:* `models.generate_content` provides stateless, single-shot multimodal vision + deterministic Pydantic structured JSON (`response_schema`) with minimal overhead and zero server-side state retention (important since frames must never persist).
-- **Default vision model (`GEMINI_VISION_MODEL`):** `gemini-3.8-flash` (verified live on `2026-12-09` returning valid JSON matching a Pydantic `response_schema`).
-- **Fail-fast HTTP & quota/transient fallback chain:** `VisionService` configures `types.HttpOptions(timeout=15_000, retry_options=types.HttpRetryOptions(attempts=1))` (>= Google AI Studio's 10 s minimum server deadline). If a model returns `429`, `503`, or `504` (for example, `gemini-3.8-flash` hitting free-tier quota limits), `VisionService` puts that model on a `120 s` cooldown and falls back automatically along `GEMINI_VISION_FALLBACK_MODEL` (default `gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash`; `gemini-3.5-flash-lite` benchmarked at ~1.5 s). Only if **every** configured model fails with `429`/`503`/`504` does `VisionService` emit `VisionQuotaError("I need a short rest.")`.
-- **Swappability:** Both `GEMINI_VISION_MODEL` and `GEMINI_VISION_FALLBACK_MODEL` are read from env (`baymax/config.py`) without code changes.
+## 1. Gemini Vision (`google-genai`)
+- **SDK:** `google-genai==3.8.0` (`client.aio.models.generate_content`, `types.GenerateContentConfig(response_mime_type="application/json", response_schema=...)`).
+- **Default vision model (`GEMINI_VISION_MODEL`):** `gemini-3.8-flash` with fallback chain `GEMINI_VISION_FALLBACK_MODEL=gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash`.
+- **Fail-fast HTTP & cooldown:** `HttpOptions(timeout=15_000, retry_options=HttpRetryOptions(attempts=1))`. Any model hitting `429`/`503`/`504` enters a `120 s` cooldown and falls back automatically (`gemini-3.5-flash-lite` benchmarked at ~`1.5 s`). Only if all models fail does `VisionService` emit `"I need a short rest."`
 
-## 2. AI Studio Free-Tier & Rate-Limit Notes
-- According to Google AI Studio documentation (`ai.google.dev/pricing` / rate-limits): `gemini-3.8-flash` is available on the AI Studio **Free Tier**, with project-scoped RPM/TPM/RPD caps (typically ~5–15 RPM on free tier depending on current platform limits; exceeding returns HTTP `429 Too Many Requests`).
-- Because free-tier RPM is tight for continuous guiding, BAYMAX v2 implements multi-layer frame & quota budgeting.
+## 2. OpenStreetMap (Nominatim & Overpass) Usage Policies
+- **Nominatim (`https://nominatim.openstreetmap.org/reverse?format=jsonv2`):**
+  - Requires identifying HTTP `User-Agent` from env `NOMINATIM_USER_AGENT` (generic client UAs are blocked).
+  - Hard limit: **max 1 request/second** enforced in `providers.py` via an async rate-limiter lock.
+  - **Caching:** Round coordinates to ~100 m (`3` decimal places ≈ `110 m`) and cache reverse-geocode responses in RAM for **5 minutes**. Never perform bulk geocoding.
+- **Overpass API (`https://overpass-api.de/api/interpreter`):**
+  - Concurrency limit: max **2 concurrent requests** per IP; `providers.py` enforces an `asyncio.Semaphore(2)` + **5 minute** spatial cache (`(category, lat_3dp, lon_3dp, radius_m)`).
+  - Query uses `out center tags;` so both nodes and building ways return coordinates and explicit `opening_hours` tags when mapped.
+- **Optional Google Places API (New) (`LOCATION_PROVIDER=google`):**
+  - Requires server-side `GOOGLE_MAPS_API_KEY` (never `NEXT_PUBLIC_*`, restrict key in Google Cloud Console).
+  - Calls `POST https://places.googleapis.com/v1/places:searchNearby` with `X-Goog-FieldMask: places.displayName,places.location,places.formattedAddress` (note: requesting `regularOpeningHours` / `currentOpeningHours` triggers Google's **Enterprise SKU** billing rate; leave off by default or opt in explicitly).
 
-## 3. Frame Budgeting & Quota Protection
-| Mechanism | Config / Behaviour | Purpose |
-|---|---|---|
-| Client resolution & quality | Longest side `<= 768 px`, JPEG quality `~0.7` | Small payload (~35–70 KB) over mobile/tunnel |
-| Client FPS & adaptive throttle | `VISION_MAX_FPS=1`, backs off if WS `bufferedAmount` grows | Caps raw upload bandwidth |
-| Client luminance diff skip | `32×32` grayscale MAD threshold skips near-identical frames (heartbeat every ~2.5 s while guiding) | Avoids redundant backend processing |
-| Min analysis interval | `VISION_ANALYSIS_MIN_INTERVAL_MS=1500` | Never calls Gemini vision faster than once per 1.5 s per room |
-| In-RAM frame store | Only 1 latest frame per room in RAM; discarded if `age > 3 s` | Zero disk I/O, never analyzes stale frames |
-| GuardianLoop dedupe & cooldown | Dedupe vs last alert; `GUIDE_ALERT_COOLDOWN_MS=4000` unless `urgency == "stop"` | Prevents chatty/repetitive speech |
-| Per-minute RPM cap | Token-bucket / sliding-window RPM cap (default `12 RPM` configurable) + `429` catch | Prevents bursting through AI Studio free-tier quota |
-| Graceful `429` / quota UX | Emits `error {code:"vision_quota", recoverable:true}` + sends `/ws/agent` quota message → agent speaks *"I need a short rest"* and pauses guiding cleanly | No silent hangs or crashes |
+## 3. Weather (Open-Meteo)
+- Endpoint: `OPEN_METEO_BASE_URL` (default `https://api.open-meteo.com/v1/forecast`), **free, no API key required** for non-commercial dev use.
+- Parameters: `current=temperature_2m,apparent_temperature,uv_index&hourly=precipitation_probability&forecast_hours=3&timezone=auto`.
+- **Caching:** Cache per rounded coordinate (`2` decimal places ≈ `1.1 km`) for **15 minutes** in RAM.
 
-## 4. Single-Origin `cloudflared` Proxy
-Next.js `rewrites` only proxy HTTP (`/api/*`), not WebSockets (`/ws/*`). `web/server.mjs` wraps Next.js on `:3000` and proxies both `/api/*` HTTP requests and `/ws/*` WebSocket upgrades (`ws://127.0.0.1:8000`) so a single `cloudflared tunnel --url http://localhost:3000` provides HTTPS + WSS on phones with zero CORS issues.
+## 4. Frame & Location Privacy Budgeting
+- Frames live strictly in RAM (`3 s` TTL), never on disk.
+- Location fixes live strictly in RAM (`60 s` TTL, `<= 50 m` accuracy), **never** written to disk, logs, or SQLite `events`.
+- Proactive suggestions (`suggest_for_here`) respect a **30-minute** cooldown (`SUGGESTION_COOLDOWN_MIN`) and are suppressed whenever guide mode or a caution/stop alert is active.

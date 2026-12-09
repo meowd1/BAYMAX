@@ -30,6 +30,7 @@ from baymax.agent.prompts import build_instructions
 from baymax.agent.reminders_loop import run_reminders_loop
 from baymax.config import Settings, get_settings
 from baymax.core import memory as core_memory
+from baymax.core import profile as core_profile
 from baymax.core import reminders as core_reminders
 from baymax.core import water as core_water
 from baymax.core.db import migrate
@@ -152,6 +153,73 @@ async def _run_agent_ws_listener(
             await asyncio.sleep(1.5)
 
 
+async def _handle_client_message(
+    msg: dict[str, Any],
+    *,
+    agent: BaymaxAgent,
+    session: AgentSession,
+    events: EventPublisher,
+    cfg: Settings,
+    room_name: str,
+) -> None:
+    mtype = msg.get("type")
+    data = msg.get("data") or {}
+
+    if mtype == "gesture.detected":
+        gesture = data.get("gesture")
+        if gesture == "palm_stop":
+            session.interrupt()
+            await events.emit("gesture.ack", {"gesture": "palm_stop", "effect": "interrupt"})
+        elif gesture == "thumbs_up":
+            if agent.pending_location_consent:
+                await agent.enable_location(confirmed_via="gesture")
+                await events.emit(
+                    "gesture.ack", {"gesture": "thumbs_up", "effect": "enable_location"}
+                )
+            elif agent.pending_memory_id is not None:
+                await agent.save_memory(pending_id=agent.pending_memory_id, confirmed_via="gesture")
+                await events.emit("gesture.ack", {"gesture": "thumbs_up", "effect": "save_memory"})
+    elif mtype == "device.visibility":
+        if data.get("hidden") and agent.guiding:
+            await agent.stop_guiding()
+            await session.generate_reply(
+                instructions=(
+                    "Say clearly in one short sentence: "
+                    "I can't see while the screen is off. Please bring me back to the front."
+                )
+            )
+    elif mtype == "device.heading":
+        await agent._post_internal(
+            "/api/location/heading",
+            {
+                "room": room_name,
+                "heading_deg": data.get("heading_deg"),
+                "source": str(data.get("source", "none")),
+            },
+        )
+    elif mtype == "location.fix":
+        # Strictly RAM-only forwarding when consent is enabled; never log coordinates
+        if core_profile.get_profile_flags(cfg.resolved_db_path)["location_enabled"]:
+            await agent._post_internal(
+                "/api/location/fix",
+                {
+                    "room": room_name,
+                    "lat": float(data["lat"]),
+                    "lon": float(data["lon"]),
+                    "accuracy_m": float(data.get("accuracy_m", 100.0)),
+                    "speed": data.get("speed"),
+                    "heading": data.get("heading"),
+                    "ts": float(data.get("ts", time.time())),
+                },
+            )
+    elif mtype == "location.consent":
+        if not bool(data.get("enabled")):
+            await agent.location_off()
+    elif mtype == "client.rest":
+        await events.emit("session.ended", {"reason": "client_rest"})
+        session.shutdown()
+
+
 @server.rtc_session(agent_name=settings.baymax_agent_name)
 async def entrypoint(ctx: JobContext) -> None:
     """Connect to room (audio+data only), wire Gemini Live, tools, and /ws/agent listener."""
@@ -175,11 +243,13 @@ async def entrypoint(ctx: JobContext) -> None:
     water_status = core_water.get_water_status(db_path, tz_name=cfg.baymax_tz)
     pending_rems = core_reminders.list_reminders(db_path, statuses=("pending",), tz_name=cfg.baymax_tz)
     saved_memories = [m["text"] for m in core_memory.list_memories(db_path)]
+    loc_enabled = core_profile.get_profile_flags(db_path)["location_enabled"]
     instructions = build_instructions(
         cfg,
         water_total_ml=int(water_status["total_ml"]),
         pending_reminders_count=len(pending_rems),
         memories=saved_memories,
+        location_enabled=loc_enabled,
     )
 
     events = EventPublisher(room=None if is_console else ctx.room, session_id=room_name, db_path=db_path)
@@ -235,24 +305,16 @@ async def entrypoint(ctx: JobContext) -> None:
             msg = json.loads(packet.data.decode("utf-8"))
         except Exception:  # noqa: BLE001
             return
-        mtype = msg.get("type")
-        data = msg.get("data", {})
-        if mtype == "gesture.detected":
-            gesture = data.get("gesture")
-            if gesture == "palm_stop":
-                session.interrupt()
-                asyncio.create_task(
-                    events.emit("gesture.ack", {"gesture": "palm_stop", "effect": "interrupt"})
-                )
-            elif gesture == "thumbs_up" and agent.pending_memory_id is not None:
-                pid = agent.pending_memory_id
-                asyncio.create_task(agent.save_memory(pending_id=pid, confirmed_via="gesture"))
-                asyncio.create_task(
-                    events.emit("gesture.ack", {"gesture": "thumbs_up", "effect": "save_memory"})
-                )
-        elif mtype == "client.rest":
-            asyncio.create_task(events.emit("session.ended", {"reason": "client_rest"}))
-            session.shutdown()
+        asyncio.create_task(
+            _handle_client_message(
+                msg,
+                agent=agent,
+                session=session,
+                events=events,
+                cfg=cfg,
+                room_name=room_name,
+            )
+        )
 
     if not is_console:
         ctx.room.on("data_received", _on_data_received)
@@ -279,6 +341,13 @@ async def entrypoint(ctx: JobContext) -> None:
         {"agent_model": cfg.gemini_model, "voice": cfg.gemini_voice, "language_hint": "auto"},
     )
 
+    # If location consent was already active in profile, sync phone RPC once
+    if loc_enabled and target_identity:
+        try:
+            await agent._rpc_phone("location.set", {"enabled": True})
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Initial location.set sync skipped: %s", exc)
+
     reminders_task = asyncio.create_task(
         run_reminders_loop(db_path=db_path, session=session, events=events)
     )
@@ -293,7 +362,6 @@ async def entrypoint(ctx: JobContext) -> None:
                 "and add in one calm sentence that you are a wellness companion, not a doctor."
             )
         )
-        # Keep entrypoint alive until session closes
         closed = asyncio.Event()
         session.on("close", lambda _ev: closed.set())
         await closed.wait()

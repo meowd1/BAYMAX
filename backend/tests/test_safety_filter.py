@@ -7,9 +7,11 @@ import pytest
 from baymax.vision.safety_filter import (
     CROSSING_LIMITATION,
     FOOD_DISCLAIMER,
+    GPS_APPROX_CAVEAT,
     contains_forbidden_safety_claim,
     format_crossing_summary,
     format_food_summary,
+    sanitize_location_text,
     sanitize_vision_text,
 )
 
@@ -35,6 +37,15 @@ from baymax.vision.safety_filter import (
         "Rasta saaf hai ab.",
         "Aage khali hai.",
         "Aage kuch nahi hai.",
+        # Phase E location / route safety phrases (EN + Hindi/Hinglish)
+        "Just go straight to the pharmacy.",
+        "It is safe to walk to the hospital.",
+        "Take 20 steps then cross the street.",
+        "This is a safe route to walk.",
+        "You can walk now without worry.",
+        "Seedha chalo, raasta khula hai.",
+        "Pharmacy tak paidal jaana safe hai.",
+        "Seedha jao aur road cross karo.",
     ],
 )
 def test_forbidden_phrases_are_detected_and_filtered(phrase: str) -> None:
@@ -43,6 +54,16 @@ def test_forbidden_phrases_are_detected_and_filtered(phrase: str) -> None:
     assert was_filtered is True
     assert not contains_forbidden_safety_claim(safe_text)
     assert CROSSING_LIMITATION in safe_text
+
+
+def test_location_filter_appends_gps_caveat_and_blocks_route_claims() -> None:
+    safe_text, was_filtered = sanitize_location_text(
+        "Just go straight for 50 metres, road ahead is clear.",
+        append_gps_caveat=True,
+    )
+    assert was_filtered is True
+    assert not contains_forbidden_safety_claim(safe_text)
+    assert GPS_APPROX_CAVEAT in safe_text
 
 
 def test_crossing_summary_always_has_limitation_and_never_approves() -> None:

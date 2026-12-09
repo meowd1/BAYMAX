@@ -15,6 +15,8 @@ import { createPhoneToken } from "./api";
 import type {
   AgentState,
   GuideAlert,
+  LocationFixPayload,
+  LocationSetRpcPayload,
   OrbOverlay,
   OrbVisualState,
   ProtocolEnvelope,
@@ -22,9 +24,11 @@ import type {
   VisionStreamRpcPayload,
 } from "./protocol";
 import { useAudioLevel } from "./useAudioLevel";
+import { useDeviceHeading } from "./useDeviceHeading";
 import { useEarcons } from "./useEarcons";
 import { useFrameStream } from "./useFrameStream";
 import { type DetectedGesture, useGestures } from "./useGestures";
+import { useLocation } from "./useLocation";
 
 interface BaymaxReducerState {
   connection: "disconnected" | "connecting" | "connected" | "resting" | "error";
@@ -33,6 +37,7 @@ interface BaymaxReducerState {
   overlays: OrbOverlay[];
   guiding: boolean;
   visionStreaming: boolean;
+  locationEnabled: boolean;
   facing: "rear" | "front";
   fps: number;
   blackScreen: boolean;
@@ -48,6 +53,7 @@ type Action =
   | { type: "CAPTION"; caption: string }
   | { type: "VISION_STREAM"; on: boolean; facing: "rear" | "front"; fps: number }
   | { type: "GUIDE_STATE"; active: boolean }
+  | { type: "LOCATION_STATE"; enabled: boolean }
   | { type: "ADD_OVERLAY"; overlay: OrbOverlay }
   | { type: "CLEAR_MEMORY_PENDING" }
   | { type: "PRUNE_OVERLAYS"; now: number }
@@ -60,6 +66,7 @@ const INITIAL_STATE: BaymaxReducerState = {
   overlays: [],
   guiding: false,
   visionStreaming: false,
+  locationEnabled: false,
   facing: "rear",
   fps: 1,
   blackScreen: false,
@@ -92,6 +99,7 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
         caption: action.caption,
         guiding: false,
         visionStreaming: false,
+        locationEnabled: false,
         blackScreen: false,
       };
     case "ERROR":
@@ -103,11 +111,12 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
         errorMessage: action.caption,
         visionStreaming: false,
         guiding: false,
+        locationEnabled: false,
       };
     case "AGENT_STATE":
       return { ...state, agentState: action.state };
     case "CAPTION":
-      return { ...state, caption: action.caption.slice(0, 100) };
+      return { ...state, caption: action.caption.slice(0, 110) };
     case "VISION_STREAM":
       return {
         ...state,
@@ -120,6 +129,11 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
         ...state,
         guiding: action.active,
         visionStreaming: action.active ? true : state.visionStreaming,
+      };
+    case "LOCATION_STATE":
+      return {
+        ...state,
+        locationEnabled: action.enabled,
       };
     case "ADD_OVERLAY":
       return {
@@ -172,13 +186,30 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const captionTimerRef = useRef<number | null>(null);
   const lastActivityRef = useRef<number>(0);
+  const lastSentHeadingRef = useRef<{ deg: number | null; ts: number }>({ deg: null, ts: 0 });
   const usedPairRef = useRef(false);
 
   const { unlockAudio, trigger: triggerEarcon } = useEarcons();
+  const {
+    headingDeg,
+    source: headingSource,
+    requestPermission: requestHeadingPermission,
+  } = useDeviceHeading(state.connection === "connected");
 
   const micLevel = useAudioLevel(micTrack, state.agentState === "listening");
   const agentLevel = useAudioLevel(agentTrack, state.agentState === "speaking");
   const audioLevel = state.agentState === "speaking" ? agentLevel : micLevel;
+
+  const publishClientMessage = useCallback(async (type: string, data: Record<string, unknown>) => {
+    const r = roomRef.current;
+    if (!r || r.state !== ConnectionState.Connected) return;
+    try {
+      const payload = new TextEncoder().encode(JSON.stringify({ type, data }));
+      await r.localParticipant.publishData(payload, { reliable: true, topic: "baymax.client" });
+    } catch {
+      // ignore transient data send error
+    }
+  }, []);
 
   const showCaption = useCallback((text: string, autoFadeMs = 3500) => {
     dispatch({ type: "CAPTION", caption: text });
@@ -211,15 +242,77 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     }
   }, []);
 
+  // Foreground limit & Wake Lock recovery on Android Chrome visibilitychange
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === "visible" && state.connection === "connected") {
-        void acquireWakeLock();
+      if (document.visibilityState === "visible") {
+        if (state.connection === "connected") {
+          void acquireWakeLock();
+        }
+        return;
+      }
+      // Tab hidden / screen turned off while guiding
+      if (state.connection === "connected" && state.guiding) {
+        triggerEarcon("alert_stop");
+        dispatch({ type: "GUIDE_STATE", active: false });
+        dispatch({ type: "VISION_STREAM", on: false, facing: "rear", fps: 1 });
+        showCaption("I can't see while the screen is off. Please bring me back to the front.", 6000);
+        void publishClientMessage("device.visibility", { hidden: true });
       }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [acquireWakeLock, state.connection]);
+  }, [acquireWakeLock, publishClientMessage, showCaption, state.connection, state.guiding, triggerEarcon]);
+
+  // Forward smoothed device heading to agent when changed >= 5 deg (or every 3s)
+  useEffect(() => {
+    if (state.connection !== "connected" || headingDeg === null) return;
+    const now = Date.now();
+    const prev = lastSentHeadingRef.current;
+    const delta = prev.deg === null ? 999 : Math.abs(((headingDeg - prev.deg + 540) % 360) - 180);
+    if (delta >= 5 || now - prev.ts >= 3000) {
+      lastSentHeadingRef.current = { deg: headingDeg, ts: now };
+      void publishClientMessage("device.heading", {
+        heading_deg: headingDeg,
+        source: headingSource,
+      });
+    }
+  }, [headingDeg, headingSource, publishClientMessage, state.connection]);
+
+  // Consent-gated GPS watcher
+  const handleLocationFix = useCallback(
+    (fix: LocationFixPayload) => {
+      void publishClientMessage("location.fix", {
+        lat: fix.lat,
+        lon: fix.lon,
+        accuracy_m: fix.accuracy_m,
+        speed: fix.speed,
+        heading: fix.heading ?? headingDeg,
+        ts: fix.ts,
+      });
+    },
+    [headingDeg, publishClientMessage]
+  );
+
+  const handleLocationError = useCallback(
+    (code: "denied" | "unavailable", message: string) => {
+      triggerEarcon("error");
+      if (code === "denied") {
+        showCaption("Location permission was denied. Keeping location off.", 4500);
+        dispatch({ type: "LOCATION_STATE", enabled: false });
+        void publishClientMessage("location.consent", { enabled: false, via: "ui" });
+      } else {
+        showCaption(message, 4000);
+      }
+    },
+    [publishClientMessage, showCaption, triggerEarcon]
+  );
+
+  useLocation({
+    enabled: state.connection === "connected" && state.locationEnabled,
+    onFix: handleLocationFix,
+    onError: handleLocationError,
+  });
 
   // Prune expired transient overlays
   useEffect(() => {
@@ -292,7 +385,9 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
       return;
     }
 
+    // AudioContext & optional iOS heading permission must trigger inside the first tap gesture
     unlockAudio();
+    void requestHeadingPermission();
     dispatch({ type: "CONNECT_START" });
 
     try {
@@ -409,6 +504,8 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
               overlay: { kind: "alert", urgency: alert.urgency, until: Date.now() + 2600 },
             });
             showCaption(alert.text, 3000);
+          } else if (env.type === "location.state") {
+            dispatch({ type: "LOCATION_STATE", enabled: Boolean(env.data.enabled) });
           } else if (env.type === "vision.analysis") {
             showCaption(String(env.data.summary || ""), 5000);
           } else if (env.type === "error") {
@@ -425,7 +522,7 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
 
       await room.connect(tokenRes.livekitUrl, tokenRes.token);
 
-      // Register RPC methods for vision stream & haptic/earcon pulses
+      // Register RPC methods for vision stream, consent-gated location, & haptics
       room.localParticipant.registerRpcMethod("vision.stream", async (data: RpcInvocationData) => {
         try {
           const req = JSON.parse(data.payload) as VisionStreamRpcPayload;
@@ -444,12 +541,25 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
         }
       });
 
+      room.localParticipant.registerRpcMethod("location.set", async (data: RpcInvocationData) => {
+        try {
+          const req = JSON.parse(data.payload) as LocationSetRpcPayload;
+          dispatch({ type: "LOCATION_STATE", enabled: Boolean(req.enabled) });
+          return JSON.stringify({ ok: true });
+        } catch (err) {
+          return JSON.stringify({
+            ok: false,
+            error: err instanceof Error ? err.message : "location.set failed",
+          });
+        }
+      });
+
       room.localParticipant.registerRpcMethod("ui.pulse", async (data: RpcInvocationData) => {
         try {
           const req = JSON.parse(data.payload) as UiPulseRpcPayload;
           if (req.kind === "guide") triggerEarcon("guiding_on");
-          else if (req.kind === "alert") triggerEarcon("alert_stop");
-          else if (req.kind === "reminder") triggerEarcon("alert_caution");
+          else if (req.kind === "stop" || req.kind === "alert") triggerEarcon("alert_stop");
+          else if (req.kind === "caution" || req.kind === "reminder") triggerEarcon("alert_caution");
           else triggerEarcon("connected");
         } catch {
           // ignore
@@ -475,7 +585,6 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
       dispatch({ type: "CONNECTED" });
       triggerEarcon("connected");
 
-      // Agent join check (8 s)
       window.setTimeout(() => {
         if (!roomRef.current) return;
         const hasAgent = Array.from(roomRef.current.remoteParticipants.values()).some((p) =>
@@ -498,6 +607,7 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     initialRoom,
     pairCode,
     releaseWakeLock,
+    requestHeadingPermission,
     roomName,
     showCaption,
     state.connection,
@@ -514,11 +624,8 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
         if (agentAudioElRef.current) agentAudioElRef.current.muted = false;
       }, 400);
     }
-    const payload = new TextEncoder().encode(
-      JSON.stringify({ type: "gesture.detected", data: { gesture: "palm_stop", confidence: 1.0 } })
-    );
-    await r.localParticipant.publishData(payload, { reliable: true, topic: "baymax.client" });
-  }, []);
+    await publishClientMessage("gesture.detected", { gesture: "palm_stop", confidence: 1.0 });
+  }, [publishClientMessage]);
 
   const sendText = useCallback(async (text: string) => {
     const clean = text.trim();
@@ -537,17 +644,11 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
         void interrupt();
         return;
       }
-      if (gesture === "thumbs_up" && state.connection === "connected" && roomRef.current) {
-        const payload = new TextEncoder().encode(
-          JSON.stringify({ type: "gesture.detected", data: { gesture, confidence } })
-        );
-        void roomRef.current.localParticipant.publishData(payload, {
-          reliable: true,
-          topic: "baymax.client",
-        });
+      if (gesture === "thumbs_up" && state.connection === "connected") {
+        void publishClientMessage("gesture.detected", { gesture, confidence });
       }
     },
-    [connect, interrupt, state.connection]
+    [connect, interrupt, publishClientMessage, state.connection]
   );
 
   useGestures({
@@ -567,6 +668,7 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     audioLevel,
     guiding: state.guiding,
     visionStreaming: state.visionStreaming || frameStreaming,
+    locationEnabled: state.locationEnabled,
     blackScreen: state.blackScreen,
     roomName,
     connect,

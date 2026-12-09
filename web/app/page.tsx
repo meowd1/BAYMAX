@@ -19,6 +19,7 @@ function PhoneOrbSurface() {
     audioLevel,
     guiding,
     visionStreaming,
+    locationEnabled,
     blackScreen,
     connect,
     disconnect,
@@ -65,10 +66,12 @@ function PhoneOrbSurface() {
     }
   };
 
-  const ariaLabel = `BAYMAX, ${orbState}${guiding ? ", guiding active" : ""}. ${
+  const ariaLabel = `BAYMAX, ${orbState}${guiding ? ", guiding active" : ""}${
+    locationEnabled ? ", location enabled" : ""
+  }${blackScreen ? ", black power-save screen active" : ""}. ${
     connection === "connected"
-      ? "Tap to interrupt speech, double-tap for black power-save screen, hold to rest."
-      : "Tap anywhere to connect and start talking."
+      ? "Tap anywhere to interrupt speech, double-tap for black power-save screen, hold to rest."
+      : "Tap anywhere on screen to connect and start talking."
   }`;
 
   return (

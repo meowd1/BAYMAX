@@ -104,22 +104,42 @@ export function useFrameStream({
       wsRef.current = ws;
     };
 
-    const acquireCamera = async () => {
-      const constraints: MediaStreamConstraints = {
+    const getCam = async (exactRear: boolean) => {
+      const facingConstraint: ConstrainDOMString =
+        facing === "rear"
+          ? exactRear
+            ? { exact: "environment" }
+            : { ideal: "environment" }
+          : "user";
+      return navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: facing === "rear" ? { ideal: "environment" } : "user",
+          facingMode: facingConstraint,
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },
-      };
+      });
+    };
+
+    const acquireCamera = async () => {
       try {
-        return await navigator.mediaDevices.getUserMedia(constraints);
+        return await getCam(facing === "rear");
       } catch (err) {
+        if (
+          facing === "rear" &&
+          err instanceof Error &&
+          (err.name === "OverconstrainedError" || err.name === "NotFoundError")
+        ) {
+          return getCam(false);
+        }
         // Retry once after 300ms in case useGestures is still releasing a single shared webcam
         if (err instanceof Error && (err.name === "NotReadableError" || err.name === "AbortError")) {
           await new Promise((r) => window.setTimeout(r, 300));
-          return navigator.mediaDevices.getUserMedia(constraints);
+          try {
+            return await getCam(facing === "rear");
+          } catch {
+            return getCam(false);
+          }
         }
         throw err;
       }

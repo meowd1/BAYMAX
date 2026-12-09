@@ -168,7 +168,8 @@ export default function JudgePage() {
             env.type === "reminder.due" ||
             env.type === "reminder.updated" ||
             env.type === "memory.saved" ||
-            env.type === "mood.logged"
+            env.type === "mood.logged" ||
+            env.type === "location.state"
           ) {
             void refreshState(sess.room);
           } else if (env.type === "vision.analysis") {
