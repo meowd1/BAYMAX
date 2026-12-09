@@ -184,7 +184,6 @@ export function YouTubePlayerCard({
       role="region"
       aria-live="polite"
       aria-label={`Now playing ${videoTitle}`}
-      onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className="baymax-glass fixed inset-x-3 bottom-4 z-30 mx-auto max-w-md p-3.5 transition-all duration-250 ease-out"
     >
@@ -207,7 +206,7 @@ export function YouTubePlayerCard({
             onMediaAction({ action: "close", id: videoId, title: videoTitle });
           }}
           aria-label="Close YouTube player"
-          className="flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-xs text-[var(--muted-color)] hover:text-[var(--foreground)]"
+          className="flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs text-[var(--muted-color)] hover:text-[var(--foreground)]"
         >
           ✕
         </button>

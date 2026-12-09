@@ -44,7 +44,6 @@ export function GlassPanel({ panel, title, ttlSeconds, onClose, children }: Glas
       role="region"
       aria-label={`${title} panel`}
       aria-live="polite"
-      onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
         e.stopPropagation();
         pausedRef.current = true;

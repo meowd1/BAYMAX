@@ -140,23 +140,10 @@ function PhoneOrbSurface() {
 
   return (
     <main
-      role="application"
-      aria-label={ariaLabel}
-      tabIndex={0}
-      onPointerDown={handlePointerDown}
-      onPointerUp={clearPress}
-      onPointerCancel={clearPress}
-      onClick={handleActivate}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          handleActivate();
-        }
-      }}
       style={{ background: blackScreen ? "#000000" : "var(--background)" }}
-      className={`relative flex min-h-dvh w-full cursor-pointer flex-col items-center justify-center overflow-hidden select-none transition-colors duration-300 ${
-        dockHidden ? "" : "lg:pl-[268px]"
-      } ${blackScreen ? "text-neutral-500" : "text-[var(--foreground)]"}`}
+      className={`relative min-h-dvh w-full overflow-hidden select-none transition-colors duration-300 ${
+        blackScreen ? "text-neutral-500" : "text-[var(--foreground)]"
+      }`}
     >
       <AuroraGL
         state={orbState}
@@ -169,33 +156,47 @@ function PhoneOrbSurface() {
         theme={theme}
         onFallbackToCss={setCssAuroraFallback}
       />
-      {blackScreen ? (
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
-          <p className="text-xs tracking-wide text-neutral-500">
-            Power-save mode{guiding ? " · Guiding active" : ""} · Double-tap to show orb
-          </p>
-        </div>
-      ) : (
-        <div className="relative z-10 flex -translate-y-4 flex-col items-center justify-center">
-          <Orb
-            state={orbState}
-            overlays={overlays}
-            audioLevel={audioLevel}
-            seeing={visionStreaming}
-            guiding={guiding}
-            blackScreen={blackScreen}
-            alarmRinging={Boolean(ringingAlarm)}
-            theme={theme}
-            auroraEnabled={auroraEnabled && cssAuroraFallback}
-          />
-          <p
-            aria-live="polite"
-            className="mt-7 min-h-7 max-w-[85vw] px-4 text-center text-[17px] leading-snug text-[var(--caption-color)] transition-opacity duration-300"
-          >
-            {caption}
-          </p>
-        </div>
-      )}
+
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        onPointerDown={handlePointerDown}
+        onPointerUp={clearPress}
+        onPointerCancel={clearPress}
+        onClick={handleActivate}
+        className={`fixed inset-0 z-10 flex cursor-pointer flex-col items-center justify-center bg-transparent text-inherit focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--aurora-teal)] ${
+          dockHidden ? "" : "lg:pl-[268px]"
+        }`}
+      >
+        {blackScreen ? (
+          <span className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+            <span className="text-xs tracking-wide text-neutral-500">
+              Power-save mode{guiding ? " · Guiding active" : ""} · Double-tap to show orb
+            </span>
+          </span>
+        ) : (
+          <span className="relative z-10 flex -translate-y-4 flex-col items-center justify-center">
+            <Orb
+              state={orbState}
+              overlays={overlays}
+              audioLevel={audioLevel}
+              seeing={visionStreaming}
+              guiding={guiding}
+              blackScreen={blackScreen}
+              alarmRinging={Boolean(ringingAlarm)}
+              theme={theme}
+              auroraEnabled={auroraEnabled && cssAuroraFallback}
+            />
+            <span
+              role="status"
+              aria-live="polite"
+              className="mt-7 block min-h-7 max-w-[85vw] px-4 text-center text-[17px] leading-snug text-[var(--caption-color)] transition-opacity duration-300"
+            >
+              {caption}
+            </span>
+          </span>
+        )}
+      </button>
 
       {/* Power-save OLED toggle (accessible >=48x48px touch target) */}
       {connection === "connected" && (

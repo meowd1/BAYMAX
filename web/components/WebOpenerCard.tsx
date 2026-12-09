@@ -18,12 +18,8 @@ export function WebOpenerCard({ pending, onOpen, onCancel }: WebOpenerCardProps)
       role="region"
       aria-live="polite"
       aria-label={`Open ${pending.label}. Tap anywhere on screen or tap Open to continue.`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
       onPointerDown={(e) => e.stopPropagation()}
-      className="baymax-glass fixed inset-x-3 bottom-4 z-40 mx-auto max-w-md cursor-pointer p-4 transition-all duration-250 ease-out"
+      className="baymax-glass fixed inset-x-3 bottom-4 z-40 mx-auto max-w-md p-4 transition-all duration-250 ease-out"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">

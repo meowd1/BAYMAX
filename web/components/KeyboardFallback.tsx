@@ -24,7 +24,6 @@ export function KeyboardFallback({ disabled, onSend }: KeyboardFallbackProps) {
   return (
     <div
       className="fixed bottom-4 right-4 z-30 flex items-center gap-2"
-      onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {open && (

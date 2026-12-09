@@ -427,7 +427,6 @@ export function CalendarDock({
       ) : (
         <aside
           aria-label="Calendar Dock"
-          onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           className="baymax-glass fixed top-4 left-4 z-20 hidden max-h-[calc(100dvh-5.5rem)] w-[252px] overflow-y-auto p-3 lg:block"
         >
@@ -435,12 +434,9 @@ export function CalendarDock({
         </aside>
       )}
 
-      {/* Tablet / Landscape (700-1023px): 60px rail expanding to 256px on tap/hover */}
+      {/* Tablet / Landscape (700-1023px): 60px rail expanding to 256px on tap */}
       <aside
         aria-label="Calendar Rail"
-        onMouseEnter={() => setRailExpanded(true)}
-        onMouseLeave={() => setRailExpanded(false)}
-        onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
         className={`baymax-glass fixed top-4 left-3 z-30 hidden overflow-y-auto transition-all duration-300 md:block lg:hidden ${
           railExpanded || open
@@ -454,6 +450,7 @@ export function CalendarDock({
           <button
             type="button"
             onClick={() => setRailExpanded(true)}
+            onMouseEnter={() => setRailExpanded(true)}
             aria-label="Expand Calendar Dock"
             className="flex h-full w-full flex-col items-center justify-between py-3 text-center"
           >
@@ -496,7 +493,6 @@ export function CalendarDock({
       ) : (
         <aside
           aria-label="Calendar Dock drawer"
-          onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => {
             e.stopPropagation();
             drawerSwipeRef.current = e.clientX;
