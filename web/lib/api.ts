@@ -25,14 +25,22 @@ export interface TokenResponse {
   visionToken: string;
 }
 
+export function buildApiUrl(pathWithQuery: string): string {
+  const override = process.env.NEXT_PUBLIC_BACKEND_URL?.trim().replace(/\/+$/, "");
+  if (override) {
+    return `${override}${pathWithQuery}`;
+  }
+  return pathWithQuery;
+}
+
 export async function getHealth(): Promise<HealthResponse> {
-  const res = await fetch("/api/health", { cache: "no-store" });
+  const res = await fetch(buildApiUrl("/api/health"), { cache: "no-store" });
   if (!res.ok) throw new Error(`Health failed (${res.status})`);
   return (await res.json()) as HealthResponse;
 }
 
 export async function createSession(): Promise<SessionResponse> {
-  const res = await fetch("/api/session", {
+  const res = await fetch(buildApiUrl("/api/session"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({}),
@@ -45,7 +53,7 @@ export async function createPhoneToken(params: {
   room?: string;
   pairCode?: string;
 }): Promise<TokenResponse> {
-  const res = await fetch("/api/token", {
+  const res = await fetch(buildApiUrl("/api/token"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -63,7 +71,7 @@ export async function createPhoneToken(params: {
 
 export async function getTodayState(room?: string): Promise<TodayStateResponse> {
   const qs = room ? `?room=${encodeURIComponent(room)}` : "";
-  const res = await fetch(`/api/state/today${qs}`, { cache: "no-store" });
+  const res = await fetch(buildApiUrl(`/api/state/today${qs}`), { cache: "no-store" });
   if (!res.ok) throw new Error(`State fetch failed (${res.status})`);
   return (await res.json()) as TodayStateResponse;
 }

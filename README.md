@@ -39,6 +39,16 @@ cloudflared tunnel --url http://localhost:3000
 ```
 Open `http://localhost:3000/judge` on the laptop, scan the QR with the Android phone, tap anywhere on screen.
 
+## Always-On Cloud Deployment (No Laptop Needed)
+Vercel hosts only stateless HTTP routes/pages — it cannot keep the `livekit-agents` worker connected to LiveKit Cloud or hold persistent WebSockets (`/ws/vision`, `/ws/judge`). To make your deployed URL answer voice, vision, and location 24/7 with your laptop powered off:
+
+1. **Option A — Deploy `backend/` as one container (Render / Railway / Fly.io):**
+   - Use [render.yaml](render.yaml) or [backend/Dockerfile](backend/Dockerfile) (runs `start_cloud.py`, launching both FastAPI on `$PORT` and `baymax.agent.worker start`).
+   - Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `GOOGLE_API_KEY` on that container.
+   - In your Vercel project settings, set `NEXT_PUBLIC_BACKEND_URL=https://<your-backend-host>` and redeploy so REST + WebSockets (`/api/*`, `/ws/*`) talk directly to the persistent container.
+2. **Option B — Host the agent directly on LiveKit Cloud:**
+   - Install LiveKit CLI (`winget install LiveKit.LiveKitCLI`), run `lk cloud auth`, then from `backend/` run `lk agent create` using [backend/Dockerfile](backend/Dockerfile) and push your `.env` secrets (`lk agent update-secrets`). The container runs both FastAPI (localhost) and `baymax.agent.worker start`, while Vercel's frontend connects over LiveKit Cloud + DataChannel vision/location fallback.
+
 ## Docs
 | File | Contents |
 |---|---|

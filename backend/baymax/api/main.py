@@ -47,7 +47,9 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="BAYMAX API", version="0.2.0", lifespan=lifespan)
 
-    allowed_origins = [settings.frontend_origin]
+    allowed_origins = [
+        origin.strip() for origin in settings.frontend_origin.split(",") if origin.strip()
+    ]
     for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
         host = os.getenv(env_key, "").strip()
         if host:
@@ -56,6 +58,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
+        allow_origin_regex=r"https://.*\.vercel\.app",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
