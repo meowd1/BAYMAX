@@ -16,6 +16,32 @@ const HOLD_THUMBS_MS = 600;
 const COOLDOWN_MS = 1500;
 const LOOP_INTERVAL_MS = 100; // ~10 fps
 
+/** Count horizontal direction reversals across wrist samples for wave detection. */
+export function countWaveReversals(history: ReadonlyArray<{ t: number; x: number }>): number {
+  let reversals = 0;
+  let prevDir = 0;
+  for (let i = 1; i < history.length; i += 1) {
+    const dx = history[i].x - history[i - 1].x;
+    if (Math.abs(dx) < 0.025) continue;
+    const dir = dx > 0 ? 1 : -1;
+    if (prevDir !== 0 && dir !== prevDir) reversals += 1;
+    prevDir = dir;
+  }
+  return reversals;
+}
+
+/** Return detected hold gesture once MediaPipe hold duration threshold is met. */
+export function shouldTriggerHoldGesture(
+  categoryName: string,
+  resting: boolean,
+  elapsedMs: number
+): DetectedGesture | null {
+  if (resting) return null;
+  if (categoryName === "Open_Palm" && elapsedMs >= HOLD_PALM_MS) return "palm_stop";
+  if (categoryName === "Thumb_Up" && elapsedMs >= HOLD_THUMBS_MS) return "thumbs_up";
+  return null;
+}
+
 function isBenignTfliteLog(firstArg: unknown): boolean {
   if (typeof firstArg !== "string") return false;
   return (
@@ -167,15 +193,7 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
                 wristHistory.shift();
               }
               if (resting && wristHistory.length >= 6) {
-                let reversals = 0;
-                let prevDir = 0;
-                for (let i = 1; i < wristHistory.length; i += 1) {
-                  const dx = wristHistory[i].x - wristHistory[i - 1].x;
-                  if (Math.abs(dx) < 0.025) continue;
-                  const dir = dx > 0 ? 1 : -1;
-                  if (prevDir !== 0 && dir !== prevDir) reversals += 1;
-                  prevDir = dir;
-                }
+                const reversals = countWaveReversals(wristHistory);
                 if (reversals >= 3) {
                   lastFired = now;
                   holdName = null;
@@ -192,19 +210,15 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
                 holdName = top.categoryName;
                 holdStart = now;
               } else {
-                const elapsed = now - holdStart;
-                if (top.categoryName === "Open_Palm" && !resting && elapsed >= HOLD_PALM_MS) {
+                const triggered = shouldTriggerHoldGesture(
+                  top.categoryName,
+                  resting,
+                  now - holdStart
+                );
+                if (triggered) {
                   lastFired = now;
                   holdName = null;
-                  onGestureRef.current("palm_stop", top.score);
-                } else if (
-                  top.categoryName === "Thumb_Up" &&
-                  !resting &&
-                  elapsed >= HOLD_THUMBS_MS
-                ) {
-                  lastFired = now;
-                  holdName = null;
-                  onGestureRef.current("thumbs_up", top.score);
+                  onGestureRef.current(triggered, top.score);
                 }
               }
             } else {

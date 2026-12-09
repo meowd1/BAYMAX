@@ -293,3 +293,17 @@ export type OrbOverlay =
   | { kind: "safety"; until: number }
   | { kind: "memory_pending" }
   | { kind: "alert"; urgency: UrgencyLevel; until: number };
+
+/** Runtime type guard validating a v1 LiveKit DataChannel protocol envelope. */
+export function isProtocolEnvelope(raw: unknown): raw is ProtocolEnvelope {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    obj.v === 1 &&
+    typeof obj.seq === "number" &&
+    typeof obj.ts === "number" &&
+    typeof obj.type === "string" &&
+    obj.data !== null &&
+    typeof obj.data === "object"
+  );
+}

@@ -23,6 +23,30 @@ const DIFF_SIZE = 32;
 const DIFF_THRESHOLD = 4.5; // mean absolute luminance delta (0..255)
 const HEARTBEAT_MS = 2400; // keep backend < 3s TTL alive when standing still
 
+/** Compute adaptive frame capture delay (ms) based on target FPS and WS backpressure. */
+export function computeFrameDelayMs(
+  fps: number,
+  hasSentAny: boolean,
+  bufferedAmount: number
+): number {
+  const targetFps = Math.max(0.25, Math.min(2, fps || 1));
+  const base = hasSentAny ? Math.round(1000 / targetFps) : 120;
+  if (bufferedAmount > 120_000) {
+    return Math.max(base * 2, 2000);
+  }
+  return base;
+}
+
+/** Return mean absolute luminance delta (0..255) across equal-length luma arrays. */
+export function computeMeanLumaDiff(prev: Uint8Array, next: Uint8Array): number {
+  if (prev.length === 0 || prev.length !== next.length) return 255;
+  let delta = 0;
+  for (let i = 0; i < next.length; i += 1) {
+    delta += Math.abs(next[i] - prev[i]);
+  }
+  return delta / next.length;
+}
+
 /**
  * Streams JPEG frames over WS /ws/vision (never through LiveKit).
  * Uses client-side 32x32 diff skipping and adaptive FPS throttling.
@@ -206,14 +230,15 @@ export function useFrameStream({
           const ws = wsRef.current;
           const wsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN);
           const allowFallback = !wsOpen && performance.now() - wsStartedAt >= 500;
-          const targetFps = Math.max(0.25, Math.min(2, fps || 1));
-          const hasSentAny = lastSentAtRef.current > 0;
-          let nextDelayMs = hasSentAny ? Math.round(1000 / targetFps) : 120;
+          const nextDelayMs = computeFrameDelayMs(
+            fps,
+            lastSentAtRef.current > 0,
+            wsOpen && ws ? ws.bufferedAmount : 0
+          );
 
           if ((wsOpen || allowFallback) && video.videoWidth > 0 && video.videoHeight > 0) {
             if (wsOpen && ws && ws.bufferedAmount > 120_000) {
-              // Adaptive backoff under slow upload
-              nextDelayMs = Math.max(nextDelayMs * 2, 2000);
+              // Adaptive backoff under slow upload already reflected in nextDelayMs
             } else if (diffCtx && captureCtx) {
               diffCtx.drawImage(video, 0, 0, DIFF_SIZE, DIFF_SIZE);
               const imgData = diffCtx.getImageData(0, 0, DIFF_SIZE, DIFF_SIZE).data;
@@ -226,11 +251,7 @@ export function useFrameStream({
               const prev = prevDiffRef.current;
               const now = performance.now();
               if (prev && now - lastSentAtRef.current < HEARTBEAT_MS) {
-                let delta = 0;
-                for (let i = 0; i < luma.length; i += 1) {
-                  delta += Math.abs(luma[i] - prev[i]);
-                }
-                const mad = delta / luma.length;
+                const mad = computeMeanLumaDiff(prev, luma);
                 changed = mad >= DIFF_THRESHOLD;
               }
 

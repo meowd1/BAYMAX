@@ -88,7 +88,7 @@ type Action =
   | { type: "MEDIA_STATE"; media: MediaStatePayload | null }
   | { type: "TAB_HIDDEN"; hidden: boolean };
 
-const INITIAL_STATE: BaymaxReducerState = {
+export const INITIAL_STATE: BaymaxReducerState = {
   connection: "disconnected",
   agentState: "disconnected",
   caption: "Tap anywhere to start",
@@ -110,7 +110,7 @@ const INITIAL_STATE: BaymaxReducerState = {
   tabHidden: false,
 };
 
-function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState {
+export function baymaxReducer(state: BaymaxReducerState, action: Action): BaymaxReducerState {
   switch (action.type) {
     case "CONNECT_START":
       return {
@@ -256,7 +256,7 @@ export interface UseBaymaxOptions {
 }
 
 export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBaymaxOptions) {
-  const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
+  const [state, dispatch] = useReducer(baymaxReducer, INITIAL_STATE);
   const onThemeChangeRef = useRef(onThemeChange);
   useEffect(() => {
     onThemeChangeRef.current = onThemeChange;
