@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
 
@@ -16,6 +17,8 @@ from pydantic import ValidationError
 from baymax.api.main import create_app
 from baymax.api.tokens import ensure_agent_dispatched, mint_vision_token
 from baymax.config import Settings, get_settings
+from baymax.core.db import migrate
+from baymax.core.profile import set_location_enabled
 from baymax.location.providers import (
     GoogleLocationProvider,
     LocationProviderError,
@@ -323,12 +326,22 @@ class _FakeGeoHttp:
         return None
 
 
-def test_osm_and_google_providers_plus_service_branches(monkeypatch) -> None:
+def test_osm_and_google_providers_plus_service_branches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     import baymax.location.providers as prov_mod
 
     monkeypatch.setattr(prov_mod.aiohttp, "ClientSession", _FakeGeoHttp)
 
-    cfg = Settings(nominatim_user_agent="BAYMAX-Test/1.0", google_maps_api_key="gm-key")
+    db_path = str(tmp_path / "loc.db")
+    migrate(db_path)
+    set_location_enabled(db_path, True)
+
+    cfg = Settings(
+        baymax_db_path=db_path,
+        nominatim_user_agent="BAYMAX-Test/1.0",
+        google_maps_api_key="gm-key",
+    )
     osm = OsmLocationProvider(cfg)
     rev = asyncio.run(osm.reverse_geocode(12.9716, 77.5946))
     assert "Church St" in rev.area_summary
