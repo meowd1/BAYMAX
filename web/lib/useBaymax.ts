@@ -336,6 +336,45 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     [showCaption, triggerEarcon]
   );
 
+  const handleFallbackFrame = useCallback(
+    async (
+      blob: Blob,
+      meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }
+    ) => {
+      const r = roomRef.current;
+      if (!r || r.state !== ConnectionState.Connected) return;
+      try {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 1) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        const b64 = btoa(binary);
+        const chunkSize = 10_000;
+        const total = Math.max(1, Math.ceil(b64.length / chunkSize));
+        const frameId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const enc = new TextEncoder();
+        for (let idx = 0; idx < total; idx += 1) {
+          const part = b64.slice(idx * chunkSize, (idx + 1) * chunkSize);
+          const payload = enc.encode(
+            JSON.stringify({
+              id: frameId,
+              idx,
+              total,
+              mode: meta.mode,
+              facing: meta.facing,
+              data: part,
+            })
+          );
+          await r.localParticipant.publishData(payload, { reliable: true, topic: "baymax.vision" });
+        }
+      } catch {
+        // ignore transient data channel fallback failure
+      }
+    },
+    []
+  );
+
   const { streaming: frameStreaming } = useFrameStream({
     room: roomName,
     visionToken,
@@ -343,6 +382,7 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     facing: state.facing,
     fps: state.fps,
     mode: "wearable",
+    onFallbackFrame: handleFallbackFrame,
     onError: handleFrameError,
   });
 

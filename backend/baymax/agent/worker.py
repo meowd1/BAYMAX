@@ -296,10 +296,49 @@ async def entrypoint(ctx: JobContext) -> None:
                     events.emit("transcript.agent", {"text": text, "final": True}, persist=False)
                 )
 
+    vision_chunks: dict[str, tuple[float, int, str, str, dict[int, str]]] = {}
+
     def _on_data_received(packet: rtc.DataPacket) -> None:
-        if packet.topic != "baymax.client":
-            return
         if target_identity and packet.participant and packet.participant.identity != target_identity:
+            return
+        if packet.topic == "baymax.vision":
+            try:
+                chunk_msg = json.loads(packet.data.decode("utf-8"))
+                frame_id = str(chunk_msg["id"])
+                idx = int(chunk_msg["idx"])
+                total = int(chunk_msg["total"])
+                part = str(chunk_msg["data"])
+                mode = str(chunk_msg.get("mode", "wearable"))
+                facing = str(chunk_msg.get("facing", "rear"))
+            except Exception:  # noqa: BLE001
+                return
+            if total <= 0 or total > 100 or idx < 0 or idx >= total:
+                return
+            now_ts = time.time()
+            # Prune incomplete frames older than 5 s
+            for stale_id in [k for k, v in vision_chunks.items() if now_ts - v[0] > 5.0]:
+                vision_chunks.pop(stale_id, None)
+            entry = vision_chunks.get(frame_id)
+            if entry is None:
+                entry = (now_ts, total, mode, facing, {})
+                vision_chunks[frame_id] = entry
+            entry[4][idx] = part
+            if len(entry[4]) == total:
+                vision_chunks.pop(frame_id, None)
+                full_b64 = "".join(entry[4][i] for i in range(total))
+                asyncio.create_task(
+                    agent._post_internal(
+                        "/api/vision/frame",
+                        {
+                            "room": room_name,
+                            "image_b64": full_b64,
+                            "mode": mode,
+                            "facing": facing,
+                        },
+                    )
+                )
+            return
+        if packet.topic != "baymax.client":
             return
         try:
             msg = json.loads(packet.data.decode("utf-8"))

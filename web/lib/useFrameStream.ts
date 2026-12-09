@@ -10,6 +10,7 @@ export interface FrameStreamOptions {
   facing: "rear" | "front";
   fps: number;
   mode?: "wearable" | "handheld";
+  onFallbackFrame?: (blob: Blob, meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }) => void;
   onError?: (message: string) => void;
 }
 
@@ -30,10 +31,18 @@ export function useFrameStream({
   facing,
   fps,
   mode = "wearable",
+  onFallbackFrame,
   onError,
 }: FrameStreamOptions) {
   const [streaming, setStreaming] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
+
+  const onFallbackFrameRef = useRef(onFallbackFrame);
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onFallbackFrameRef.current = onFallbackFrame;
+    onErrorRef.current = onError;
+  }, [onFallbackFrame, onError]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -104,13 +113,16 @@ export function useFrameStream({
       wsRef.current = ws;
     };
 
-    const getCam = async (exactRear: boolean) => {
+    const getCam = async (constraintMode: "exact_rear" | "ideal" | "bare") => {
+      if (constraintMode === "bare") {
+        return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      }
       const facingConstraint: ConstrainDOMString =
         facing === "rear"
-          ? exactRear
+          ? constraintMode === "exact_rear"
             ? { exact: "environment" }
             : { ideal: "environment" }
-          : "user";
+          : { ideal: "user" };
       return navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -122,27 +134,32 @@ export function useFrameStream({
     };
 
     const acquireCamera = async () => {
-      try {
-        return await getCam(facing === "rear");
-      } catch (err) {
-        if (
-          facing === "rear" &&
-          err instanceof Error &&
-          (err.name === "OverconstrainedError" || err.name === "NotFoundError")
-        ) {
-          return getCam(false);
-        }
-        // Retry once after 300ms in case useGestures is still releasing a single shared webcam
-        if (err instanceof Error && (err.name === "NotReadableError" || err.name === "AbortError")) {
-          await new Promise((r) => window.setTimeout(r, 300));
+      const modes: Array<"exact_rear" | "ideal" | "bare"> =
+        facing === "rear" ? ["exact_rear", "ideal", "bare"] : ["ideal", "bare"];
+      const retryDelaysMs = [250, 450, 750, 1000];
+      let lastErr: unknown = null;
+
+      for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+        if (cancelled) throw new Error("Cancelled");
+        for (const m of modes) {
           try {
-            return await getCam(facing === "rear");
-          } catch {
-            return getCam(false);
+            return await getCam(m);
+          } catch (err) {
+            lastErr = err;
+            const name = err instanceof Error ? err.name : "";
+            if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+              throw err;
+            }
+            if (name === "NotReadableError" || name === "AbortError") {
+              break; // webcam still releasing from useGestures; wait before retrying
+            }
           }
         }
-        throw err;
+        if (attempt < retryDelaysMs.length) {
+          await new Promise((r) => window.setTimeout(r, retryDelaysMs[attempt]));
+        }
       }
+      throw lastErr instanceof Error ? lastErr : new Error("Camera unavailable");
     };
 
     const start = async () => {
@@ -162,21 +179,20 @@ export function useFrameStream({
         videoRef.current = video;
         setStreaming(true);
 
+        const wsStartedAt = performance.now();
         openSocket();
 
         const loop = () => {
           if (cancelled) return;
           const ws = wsRef.current;
+          const wsOpen = Boolean(ws && ws.readyState === WebSocket.OPEN);
+          const allowFallback = !wsOpen && performance.now() - wsStartedAt >= 500;
           const targetFps = Math.max(0.25, Math.min(2, fps || 1));
-          let nextDelayMs = Math.round(1000 / targetFps);
+          const hasSentAny = lastSentAtRef.current > 0;
+          let nextDelayMs = hasSentAny ? Math.round(1000 / targetFps) : 120;
 
-          if (
-            ws &&
-            ws.readyState === WebSocket.OPEN &&
-            video.videoWidth > 0 &&
-            video.videoHeight > 0
-          ) {
-            if (ws.bufferedAmount > 120_000) {
+          if ((wsOpen || allowFallback) && video.videoWidth > 0 && video.videoHeight > 0) {
+            if (wsOpen && ws && ws.bufferedAmount > 120_000) {
               // Adaptive backoff under slow upload
               nextDelayMs = Math.max(nextDelayMs * 2, 2000);
             } else if (diffCtx && captureCtx) {
@@ -212,8 +228,12 @@ export function useFrameStream({
                 captureCtx.drawImage(video, 0, 0, w, h);
                 captureCanvas.toBlob(
                   (blob) => {
-                    if (blob && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                    if (!blob || cancelled) return;
+                    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
                       wsRef.current.send(blob);
+                      lastSentAtRef.current = performance.now();
+                    } else if (onFallbackFrameRef.current) {
+                      onFallbackFrameRef.current(blob, { mode, facing });
                       lastSentAtRef.current = performance.now();
                     }
                   },
@@ -227,12 +247,13 @@ export function useFrameStream({
           timerRef.current = window.setTimeout(loop, nextDelayMs);
         };
 
-        timerRef.current = window.setTimeout(loop, 150);
+        timerRef.current = window.setTimeout(loop, 120);
       } catch (err) {
+        if (cancelled) return;
         setPermissionDenied(true);
         setStreaming(false);
         const msg = err instanceof Error ? err.message : "Camera permission denied";
-        onError?.(msg);
+        onErrorRef.current?.(msg);
       }
     };
 
@@ -242,7 +263,7 @@ export function useFrameStream({
       cancelled = true;
       stopEverything();
     };
-  }, [active, room, visionToken, facing, fps, mode, onError, stopEverything]);
+  }, [active, room, visionToken, facing, fps, mode, stopEverything]);
 
   return { streaming, permissionDenied };
 }

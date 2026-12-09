@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 
@@ -15,6 +16,13 @@ from baymax.vision.service import VisionError, VisionNoFrameError, VisionQuotaEr
 
 logger = logging.getLogger("baymax.routes_vision")
 router = APIRouter()
+
+
+class FrameUploadRequest(BaseModel):
+    room: str
+    image_b64: str
+    mode: str = "wearable"
+    facing: str = "rear"
 
 
 class AnalyzeRequest(BaseModel):
@@ -37,6 +45,27 @@ def _require_internal_auth(request: Request) -> None:
     if client_host in {"127.0.0.1", "::1", "localhost", "testclient"} and secret is None:
         return
     raise HTTPException(status_code=403, detail="Unauthorized internal vision request.")
+
+
+@router.post("/api/vision/frame")
+async def ingest_vision_frame_http(
+    body: FrameUploadRequest, request: Request
+) -> dict[str, bool]:
+    """Internal RAM-only fallback frame upload when /ws/vision is unreachable (e.g. cloud proxy)."""
+    _require_internal_auth(request)
+    try:
+        raw = base64.b64decode(body.image_b64, validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 image payload.") from exc
+    if not raw or len(raw) > 750_000:
+        raise HTTPException(status_code=400, detail="Frame size out of allowed range.")
+
+    vision: VisionService = request.app.state.vision
+    hub: VisionHub = request.app.state.vision_hub
+    vision.set_client_hello(body.room, mode=body.mode, facing=body.facing)
+    vision.ingest_frame(body.room, raw)
+    await hub.broadcast_judge(body.room)
+    return {"ok": True}
 
 
 @router.post("/api/vision/analyze")

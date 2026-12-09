@@ -147,7 +147,7 @@ class BaymaxAgent(Agent):
         try:
             status = 404
             data: dict[str, Any] = {}
-            deadline = time.monotonic() + 4.5
+            deadline = time.monotonic() + 6.0
             while time.monotonic() < deadline:
                 status, data = await self._post_internal(
                     "/api/vision/analyze",

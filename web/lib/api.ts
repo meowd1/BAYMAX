@@ -70,6 +70,16 @@ export async function getTodayState(room?: string): Promise<TodayStateResponse> 
 
 export function buildWsUrl(pathWithQuery: string): string {
   if (typeof window === "undefined") return "";
+  const override = process.env.NEXT_PUBLIC_BACKEND_URL?.trim();
+  if (override) {
+    try {
+      const target = new URL(override, window.location.href);
+      target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+      return `${target.origin}${pathWithQuery}`;
+    } catch {
+      // Fall back to current origin
+    }
+  }
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}${pathWithQuery}`;
 }

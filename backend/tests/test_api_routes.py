@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 from types import SimpleNamespace
@@ -96,6 +97,15 @@ def test_session_pairing_and_vision_ws_flow(monkeypatch, tmp_path) -> None:
             )
             assert analyzed.status_code == 200
             assert "green square" in analyzed.json()["filtered_summary"]
+
+            # HTTP fallback frame ingest (/api/vision/frame) updates RAM buffer cleanly
+            b64 = base64.b64encode(_sample_jpeg()).decode("ascii")
+            uploaded = client.post(
+                "/api/vision/frame",
+                json={"room": room, "image_b64": b64, "mode": "wearable", "facing": "rear"},
+                headers={"X-Baymax-Secret": "test-secret"},
+            )
+            assert uploaded.status_code == 200 and uploaded.json()["ok"] is True
 
         state = client.get(f"/api/state/today?room={room}")
         assert state.status_code == 200
