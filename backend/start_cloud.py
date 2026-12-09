@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import signal
@@ -49,17 +50,13 @@ def _wait_for_health(port: str, api_proc: subprocess.Popen[bytes], timeout_s: fl
 
 
 def _touch_heartbeat(hb_path: Path) -> None:
-    try:
+    with contextlib.suppress(OSError):
         hb_path.write_text(f"{time.time():.3f}", encoding="utf-8")
-    except OSError:
-        pass
 
 
 def _clear_heartbeat(hb_path: Path) -> None:
-    try:
+    with contextlib.suppress(OSError):
         hb_path.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def main() -> int:
