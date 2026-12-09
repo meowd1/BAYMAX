@@ -24,7 +24,9 @@ class EventPublisher:
         self._db_path = db_path
         self._seq = 0
 
-    async def emit(self, event_type: str, data: dict[str, Any], *, persist: bool = True) -> dict[str, Any]:
+    async def emit(
+        self, event_type: str, data: dict[str, Any], *, persist: bool = True
+    ) -> dict[str, Any]:
         """Build envelope, publish reliably to room data channel, and optionally append to SQLite."""
         self._seq += 1
         ts = int(time.time() * 1000)

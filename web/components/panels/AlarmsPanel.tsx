@@ -55,9 +55,7 @@ export function AlarmsPanel({ alarms, variant = "sheet" }: AlarmsPanelProps) {
           ))}
         </ul>
       )}
-      <p className={`text-[11px] ${muted}`}>
-        Keep BAYMAX open and plugged in for alarms to ring.
-      </p>
+      <p className={`text-[11px] ${muted}`}>Keep BAYMAX open and plugged in for alarms to ring.</p>
     </div>
   );
 }

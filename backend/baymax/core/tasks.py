@@ -99,7 +99,7 @@ def add_task(
             """,
             (user_id, clean_title, notes.strip() if notes else None, due_iso, prio, created_iso),
         )
-        tid = int(cur.lastrowid)
+        tid = int(cur.lastrowid or 0)
         row = conn.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
     return _format_task(row, tz_name=tz_name, now_utc=current)
 

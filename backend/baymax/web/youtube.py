@@ -131,9 +131,7 @@ class YouTubeClient:
                         vdata: dict[str, Any] = await vresp.json()
                         for vitem in vdata.get("items") or []:
                             vid = str(vitem.get("id") or "")
-                            dur_iso = str(
-                                (vitem.get("contentDetails") or {}).get("duration") or ""
-                            )
+                            dur_iso = str((vitem.get("contentDetails") or {}).get("duration") or "")
                             durations[vid] = format_iso8601_duration(dur_iso)
             except (aiohttp.ClientError, TimeoutError, ValueError):
                 pass

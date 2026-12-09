@@ -23,7 +23,8 @@ function PhoneOrbSurface() {
   const pairCode = params.get("pair") ?? undefined;
   const { theme, setTheme, toggleTheme } = useTheme();
   const [cssAuroraFallback, setCssAuroraFallback] = useState(false);
-  const auroraEnabled = (process.env.NEXT_PUBLIC_AURORA_ENABLED || "true").toLowerCase() !== "false";
+  const auroraEnabled =
+    (process.env.NEXT_PUBLIC_AURORA_ENABLED || "true").toLowerCase() !== "false";
 
   const {
     orbState,
@@ -212,7 +213,13 @@ function PhoneOrbSurface() {
               : "baymax-glass text-[var(--foreground)]"
           }`}
         >
-          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <svg
+            viewBox="0 0 24 24"
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          >
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
           </svg>
         </button>
@@ -242,23 +249,23 @@ function PhoneOrbSurface() {
       />
 
       {webPending && !blackScreen && !guiding && (
-        <WebOpenerCard
-          pending={webPending}
-          onOpen={openPendingSite}
-          onCancel={cancelPendingSite}
-        />
+        <WebOpenerCard pending={webPending} onOpen={openPendingSite} onCancel={cancelPendingSite} />
       )}
 
-      {mediaState && mediaState.status !== "closed" && !blackScreen && !webPending && !activePanel && (
-        <YouTubePlayerCard
-          media={mediaState}
-          ducked={orbState === "speaking" || orbState === "listening"}
-          forcePaused={forcePauseMedia}
-          duckLevel={duckLevel}
-          onMediaAction={sendMediaAction}
-          onNonEmbeddableFallback={fallbackOpenVideoOnYouTube}
-        />
-      )}
+      {mediaState &&
+        mediaState.status !== "closed" &&
+        !blackScreen &&
+        !webPending &&
+        !activePanel && (
+          <YouTubePlayerCard
+            media={mediaState}
+            ducked={orbState === "speaking" || orbState === "listening"}
+            forcePaused={forcePauseMedia}
+            duckLevel={duckLevel}
+            onMediaAction={sendMediaAction}
+            onNonEmbeddableFallback={fallbackOpenVideoOnYouTube}
+          />
+        )}
 
       {activePanel && activePanel.panel !== "none" && !blackScreen && !webPending && (
         <GlassPanel
@@ -272,7 +279,9 @@ function PhoneOrbSurface() {
                   ? "Tasks"
                   : "Hydration"
           }
-          ttlSeconds={activePanel.ttl_s || Number(process.env.NEXT_PUBLIC_PANEL_DEFAULT_TTL_SECONDS || 8)}
+          ttlSeconds={
+            activePanel.ttl_s || Number(process.env.NEXT_PUBLIC_PANEL_DEFAULT_TTL_SECONDS || 8)
+          }
           onClose={closePanel}
         >
           {activePanel.panel === "alarms" && (

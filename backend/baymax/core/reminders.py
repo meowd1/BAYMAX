@@ -53,7 +53,7 @@ def set_reminder(
             """,
             (user_id, clean_title, due_iso, repeat, created_iso),
         )
-        rem_id = int(cur.lastrowid)
+        rem_id = int(cur.lastrowid or 0)
 
     local_due = due_utc.astimezone(ZoneInfo(tz_name)).strftime("%Y-%m-%d %H:%M %Z")
     return {

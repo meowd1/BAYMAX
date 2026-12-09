@@ -39,7 +39,9 @@ async def run_scheduler_tick(
         tz_name=tz_name,
     )
     for item in expired:
-        ev_type = "alarm.dismissed" if item["status"] in {"dismissed", "active"} else "alarm.snoozed"
+        ev_type = (
+            "alarm.dismissed" if item["status"] in {"dismissed", "active"} else "alarm.snoozed"
+        )
         await events.emit(ev_type, item)
 
     # 2. Due alarms (alarms still emit cue during guiding, but never preempt caution/stop hazards)

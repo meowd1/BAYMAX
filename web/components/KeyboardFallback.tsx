@@ -47,7 +47,13 @@ export function KeyboardFallback({ disabled, onSend }: KeyboardFallbackProps) {
         aria-label={open ? "Close text input" : "Open text input"}
         className="baymax-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--foreground)] transition hover:opacity-90"
       >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <svg
+          viewBox="0 0 24 24"
+          className="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
           <rect x="3" y="6" width="18" height="12" rx="2" />
           <path d="M7 10h.01M11 10h.01M15 10h.01M17 10h.01M7 14h10" strokeLinecap="round" />
         </svg>

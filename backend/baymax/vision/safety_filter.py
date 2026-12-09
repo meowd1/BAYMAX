@@ -155,7 +155,9 @@ def format_food_summary(dishes: list[dict[str, object]], steam_or_hot_visible: b
     if steam_or_hot_visible:
         desc += " Steam or signs of heat appear visible."
     desc += f" {FOOD_DISCLAIMER}"
-    safe_text, _ = sanitize_vision_text(desc, neutral_fallback=f"I see food on the plate. {FOOD_DISCLAIMER}")
+    safe_text, _ = sanitize_vision_text(
+        desc, neutral_fallback=f"I see food on the plate. {FOOD_DISCLAIMER}"
+    )
     return safe_text
 
 
@@ -171,7 +173,11 @@ def format_crossing_summary(
         return f"The crossing view is {scene_quality}. Stop and wait. {CROSSING_LIMITATION}"
 
     parts: list[str] = []
-    parts.append("Crosswalk markings are visible" if markings_visible else "No crosswalk markings are clearly visible")
+    parts.append(
+        "Crosswalk markings are visible"
+        if markings_visible
+        else "No crosswalk markings are clearly visible"
+    )
     if pedestrian_signal == "walk":
         parts.append("the pedestrian signal shows walk")
     elif pedestrian_signal == "dont_walk":

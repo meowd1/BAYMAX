@@ -14,11 +14,17 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 
 # Node / Next.js
 node_modules/
 web/.next/
 web/out/
+web/coverage/
 coverage/
 
 # Recreated binary / ML assets (fetched by scripts/fetch-mediapipe-assets.mjs)

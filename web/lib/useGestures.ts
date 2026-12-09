@@ -197,7 +197,11 @@ export function useGestures({ armed, suspended, resting, onGesture }: UseGesture
                   lastFired = now;
                   holdName = null;
                   onGestureRef.current("palm_stop", top.score);
-                } else if (top.categoryName === "Thumb_Up" && !resting && elapsed >= HOLD_THUMBS_MS) {
+                } else if (
+                  top.categoryName === "Thumb_Up" &&
+                  !resting &&
+                  elapsed >= HOLD_THUMBS_MS
+                ) {
                   lastFired = now;
                   holdName = null;
                   onGestureRef.current("thumbs_up", top.score);

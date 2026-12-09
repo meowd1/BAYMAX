@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import subprocess
@@ -12,8 +13,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("baymax.cloud")
 
-def resolve_cloud_db_path(environ: dict[str, str] | None = None, *, data_dir: Path = Path("/data")) -> Path:
+
+def resolve_cloud_db_path(
+    environ: dict[str, str] | None = None, *, data_dir: Path = Path("/data")
+) -> Path:
     """Choose BAYMAX_DB_PATH (defaulting to /data/baymax.db when /data exists) and ensure parent dir."""
     src = environ if environ is not None else os.environ
     raw = src.get("BAYMAX_DB_PATH", "").strip()
@@ -36,7 +45,7 @@ def _wait_for_health(port: str, api_proc: subprocess.Popen[bytes], timeout_s: fl
                     return
         except (urllib.error.URLError, TimeoutError, OSError):
             time.sleep(0.3)
-    print(f"Warning: {url} not ready within {timeout_s}s; starting worker anyway.", flush=True)
+    logger.warning("%s not ready within %ss; starting worker anyway.", url, timeout_s)
 
 
 def _touch_heartbeat(hb_path: Path) -> None:
@@ -78,11 +87,11 @@ def main() -> int:
     ]
     worker_cmd = [sys.executable, "-m", "baymax.agent.worker", "start"]
 
-    print(f"Starting FastAPI backend on 0.0.0.0:{port} (db={db_path})...", flush=True)
+    logger.info("Starting FastAPI backend on 0.0.0.0:%s (db=%s)...", port, db_path)
     api_proc = subprocess.Popen(api_cmd, env=env)
     _wait_for_health(port, api_proc)
 
-    print("Starting LiveKit Gemini agent worker (start mode)...", flush=True)
+    logger.info("Starting LiveKit Gemini agent worker (start mode)...")
     worker_proc = subprocess.Popen(worker_cmd, env=env)
     _touch_heartbeat(hb_path)
 
@@ -107,9 +116,10 @@ def main() -> int:
             for p in procs:
                 code = p.poll()
                 if code is not None:
-                    print(
-                        f"Child process PID {p.pid} exited with code {code}; exiting non-zero for restart.",
-                        flush=True,
+                    logger.error(
+                        "Child process PID %s exited with code %s; exiting non-zero for restart.",
+                        p.pid,
+                        code,
                     )
                     _shutdown()
                     return code if code != 0 else 1

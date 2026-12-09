@@ -149,11 +149,11 @@ _TASK_PROMPTS: dict[VisionTask, str] = {
 
 def resize_thumbnail_b64(jpeg_bytes: bytes, max_side: int = 320) -> str:
     """Resize JPEG bytes in RAM to <= max_side px and return base64 string."""
-    with Image.open(io.BytesIO(jpeg_bytes)) as img:
-        img = img.convert("RGB")
-        img.thumbnail((max_side, max_side), Image.Resampling.BILINEAR)
+    with Image.open(io.BytesIO(jpeg_bytes)) as src:
+        rgb = src.convert("RGB")
+        rgb.thumbnail((max_side, max_side), Image.Resampling.BILINEAR)
         out = io.BytesIO()
-        img.save(out, format="JPEG", quality=65, optimize=True)
+        rgb.save(out, format="JPEG", quality=65, optimize=True)
         return base64.b64encode(out.getvalue()).decode("ascii")
 
 
@@ -246,7 +246,11 @@ class VisionService:
         if isinstance(parsed, DescribeResult):
             return sanitize_vision_text(parsed.summary)
         if isinstance(parsed, ReadTextResult):
-            raw = f"{parsed.text_verbatim}. {parsed.summary}" if parsed.text_verbatim else parsed.summary
+            raw = (
+                f"{parsed.text_verbatim}. {parsed.summary}"
+                if parsed.text_verbatim
+                else parsed.summary
+            )
             return sanitize_vision_text(raw)
         if isinstance(parsed, FoodResult):
             dishes_dicts = [d.model_dump() for d in parsed.dishes]
@@ -280,14 +284,19 @@ class VisionService:
                     False,
                 )
             if not parsed.items:
-                hint = parsed.free_space_hint or "No immediate obstacles detected in the close frame."
+                hint = (
+                    parsed.free_space_hint or "No immediate obstacles detected in the close frame."
+                )
                 return sanitize_vision_text(
                     hint,
                     neutral_fallback="No close obstacles described; keep using your cane or guide.",
                 )
             top = min(
                 parsed.items,
-                key=lambda i: ({"stop": 0, "caution": 1, "info": 2}[i.urgency], i.distance_steps_approx),
+                key=lambda i: (
+                    {"stop": 0, "caution": 1, "info": 2}[i.urgency],
+                    i.distance_steps_approx,
+                ),
             )
             raw = (
                 f"{top.urgency.capitalize()}: {top.label} at {top.clock_position} o'clock, "
@@ -337,9 +346,7 @@ class VisionService:
         client = self._get_client()
         t0 = time.perf_counter()
         raw_fallbacks = [
-            m.strip()
-            for m in self._settings.gemini_vision_fallback_model.split(",")
-            if m.strip()
+            m.strip() for m in self._settings.gemini_vision_fallback_model.split(",") if m.strip()
         ]
         all_models: list[str] = []
         for m in [self._settings.gemini_vision_model, *raw_fallbacks]:
@@ -381,7 +388,17 @@ class VisionService:
                 raise VisionError("vision_api_error", f"Vision API error ({code}): {exc}") from exc
             except Exception as exc:
                 msg = str(exc)
-                if any(tok in msg for tok in ("429", "503", "504", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE")):
+                if any(
+                    tok in msg
+                    for tok in (
+                        "429",
+                        "503",
+                        "504",
+                        "RESOURCE_EXHAUSTED",
+                        "UNAVAILABLE",
+                        "DEADLINE",
+                    )
+                ):
                     self._model_cooldown_until[model_name] = current + 120.0
                     last_exc = exc
                     if has_next:

@@ -1,0 +1,27 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.10
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^backend/
+      - id: ruff-format
+        files: ^backend/
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.19.1
+    hooks:
+      - id: mypy
+        files: ^backend/baymax/
+        args: [--config-file=backend/pyproject.toml]
+  - repo: local
+    hooks:
+      - id: web-typecheck
+        name: web tsc --noEmit
+        entry: npm --prefix web run typecheck
+        language: system
+        pass_filenames: false
+      - id: web-lint
+        name: web eslint
+        entry: npm --prefix web run lint
+        language: system
+        pass_filenames: false

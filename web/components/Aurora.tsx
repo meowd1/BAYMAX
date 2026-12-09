@@ -37,11 +37,7 @@ export function Aurora({
   const [docHidden, setDocHidden] = useState(false);
 
   const activeFeature =
-    enabled &&
-    !blackScreen &&
-    !guiding &&
-    state !== "disconnected" &&
-    state !== "resting";
+    enabled && !blackScreen && !guiding && state !== "disconnected" && state !== "resting";
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -108,7 +104,12 @@ export function Aurora({
   const blendMode = theme === "light" ? "soft-light" : "screen";
 
   const clampedAudio = Math.max(0, Math.min(1, audioLevel));
-  const spread = state === "speaking" ? 1 + clampedAudio * 0.16 : state === "listening" ? 1 + clampedAudio * 0.08 : 1;
+  const spread =
+    state === "speaking"
+      ? 1 + clampedAudio * 0.16
+      : state === "listening"
+        ? 1 + clampedAudio * 0.08
+        : 1;
 
   let baseOpacity = 0.08;
   if (alarmRinging || isErrorOrSafety) baseOpacity = 0.68;

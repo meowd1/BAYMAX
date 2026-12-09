@@ -12,7 +12,9 @@ interface SeenFrameProps {
 }
 
 function isHazardsResult(val: unknown): val is HazardsResult {
-  return Boolean(val && typeof val === "object" && "items" in val && Array.isArray((val as HazardsResult).items));
+  return Boolean(
+    val && typeof val === "object" && "items" in val && Array.isArray((val as HazardsResult).items)
+  );
 }
 
 /** Observer vision panel: <=320px thumbnail, guide state, hazard clock list, and last 10 alerts. */
@@ -74,7 +76,9 @@ export function SeenFrame({
             </span>
           </div>
           <div className="font-medium text-neutral-800">
-            {analysis ? `${analysis.task}: ${analysis.filtered_summary}` : "No vision analysis yet."}
+            {analysis
+              ? `${analysis.task}: ${analysis.filtered_summary}`
+              : "No vision analysis yet."}
           </div>
           {hazards.length > 0 && (
             <ul className="space-y-1">
@@ -117,7 +121,10 @@ export function SeenFrame({
             {lastAlerts.map((a, idx) => {
               const age = Math.max(0, nowSec - (a.captured_at || nowSec));
               return (
-                <li key={`${a.captured_at}-${idx}`} className="flex items-start justify-between gap-2">
+                <li
+                  key={`${a.captured_at}-${idx}`}
+                  className="flex items-start justify-between gap-2"
+                >
                   <span>
                     <span
                       className={`mr-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${

@@ -86,7 +86,9 @@ class OsmLocationProvider:
         self._last_nominatim_ts = 0.0
         self._overpass_sem = asyncio.Semaphore(2)  # Public Overpass limit: max 2 concurrent
         self._rev_cache: dict[tuple[float, float], tuple[float, ReverseGeocodeResult]] = {}
-        self._nearby_cache: dict[tuple[str, float, float, int], tuple[float, list[NearbyPlace]]] = {}
+        self._nearby_cache: dict[
+            tuple[str, float, float, int], tuple[float, list[NearbyPlace]]
+        ] = {}
 
     async def reverse_geocode(self, lat: float, lon: float) -> ReverseGeocodeResult:
         key = (round(lat, 3), round(lon, 3))
@@ -120,7 +122,9 @@ class OsmLocationProvider:
                 conn = aiohttp.TCPConnector(family=socket.AF_INET)
                 async with (
                     aiohttp.ClientSession(connector=conn) as http,
-                    http.get(self.NOMINATIM_URL, params=params, headers=headers, timeout=timeout) as resp,
+                    http.get(
+                        self.NOMINATIM_URL, params=params, headers=headers, timeout=timeout
+                    ) as resp,
                 ):
                     self._last_nominatim_ts = time.monotonic()
                     if resp.status >= 400:
@@ -132,9 +136,17 @@ class OsmLocationProvider:
         addr = data.get("address") or {}
         road = addr.get("road") or addr.get("pedestrian") or addr.get("footway")
         neighbourhood = (
-            addr.get("neighbourhood") or addr.get("suburb") or addr.get("residential") or addr.get("quarter")
+            addr.get("neighbourhood")
+            or addr.get("suburb")
+            or addr.get("residential")
+            or addr.get("quarter")
         )
-        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("state_district")
+        city = (
+            addr.get("city")
+            or addr.get("town")
+            or addr.get("village")
+            or addr.get("state_district")
+        )
         postcode = addr.get("postcode")
 
         parts = [p for p in (road, neighbourhood, city) if p]
@@ -178,7 +190,9 @@ class OsmLocationProvider:
                     conn = aiohttp.TCPConnector(family=socket.AF_INET)
                     async with (
                         aiohttp.ClientSession(connector=conn) as http,
-                        http.post(endpoint, data={"data": ql}, headers=headers, timeout=timeout) as resp,
+                        http.post(
+                            endpoint, data={"data": ql}, headers=headers, timeout=timeout
+                        ) as resp,
                     ):
                         if resp.status >= 400:
                             last_exc = LocationProviderError(f"Overpass HTTP {resp.status}")
@@ -240,7 +254,9 @@ class GoogleLocationProvider:
     def __init__(self, settings: Settings) -> None:
         self._api_key = settings.google_maps_api_key
         self._rev_cache: dict[tuple[float, float], tuple[float, ReverseGeocodeResult]] = {}
-        self._nearby_cache: dict[tuple[str, float, float, int], tuple[float, list[NearbyPlace]]] = {}
+        self._nearby_cache: dict[
+            tuple[str, float, float, int], tuple[float, list[NearbyPlace]]
+        ] = {}
 
     async def reverse_geocode(self, lat: float, lon: float) -> ReverseGeocodeResult:
         key = (round(lat, 3), round(lon, 3))

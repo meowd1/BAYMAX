@@ -32,7 +32,7 @@ def propose_memory(
             """,
             (user_id, clean, cat, created),
         )
-        mem_id = int(cur.lastrowid)
+        mem_id = int(cur.lastrowid or 0)
     return {"pending_id": mem_id, "text": clean, "category": cat, "status": "pending"}
 
 

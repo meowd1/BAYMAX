@@ -352,13 +352,23 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
         triggerEarcon("alert_stop");
         dispatch({ type: "GUIDE_STATE", active: false });
         dispatch({ type: "VISION_STREAM", on: false, facing: "rear", fps: 1 });
-        showCaption("I can't see while the screen is off. Please bring me back to the front.", 6000);
+        showCaption(
+          "I can't see while the screen is off. Please bring me back to the front.",
+          6000
+        );
         void publishClientMessage("device.visibility", { hidden: true });
       }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [acquireWakeLock, publishClientMessage, showCaption, state.connection, state.guiding, triggerEarcon]);
+  }, [
+    acquireWakeLock,
+    publishClientMessage,
+    showCaption,
+    state.connection,
+    state.guiding,
+    triggerEarcon,
+  ]);
 
   // Forward smoothed device heading to agent when changed >= 5 deg (or every 3s)
   useEffect(() => {
@@ -433,10 +443,7 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
   );
 
   const handleFallbackFrame = useCallback(
-    async (
-      blob: Blob,
-      meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }
-    ) => {
+    async (blob: Blob, meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }) => {
       const r = roomRef.current;
       if (!r || r.state !== ConnectionState.Connected) return;
       try {
@@ -471,7 +478,11 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     []
   );
 
-  const { streaming: frameStreaming, previewStream, isSendingFrame } = useFrameStream({
+  const {
+    streaming: frameStreaming,
+    previewStream,
+    isSendingFrame,
+  } = useFrameStream({
     room: roomName,
     visionToken,
     active: state.connection === "connected" && state.visionStreaming,
@@ -491,8 +502,13 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
       if (r) {
         if (resting) {
           try {
-            const payload = new TextEncoder().encode(JSON.stringify({ type: "client.rest", data: {} }));
-            await r.localParticipant.publishData(payload, { reliable: true, topic: "baymax.client" });
+            const payload = new TextEncoder().encode(
+              JSON.stringify({ type: "client.rest", data: {} })
+            );
+            await r.localParticipant.publishData(payload, {
+              reliable: true,
+              topic: "baymax.client",
+            });
           } catch {
             // ignore
           }
@@ -530,7 +546,7 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
 
     try {
       const tokenRes = await createPhoneToken({
-        room: initialRoom && !usedPairRef.current ? initialRoom : roomName ?? undefined,
+        room: initialRoom && !usedPairRef.current ? initialRoom : (roomName ?? undefined),
         pairCode: !usedPairRef.current ? pairCode : undefined,
       });
       usedPairRef.current = true;
@@ -748,7 +764,8 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
           const req = JSON.parse(data.payload) as UiPulseRpcPayload;
           if (req.kind === "guide") triggerEarcon("guiding_on");
           else if (req.kind === "stop" || req.kind === "alert") triggerEarcon("alert_stop");
-          else if (req.kind === "caution" || req.kind === "reminder") triggerEarcon("alert_caution");
+          else if (req.kind === "caution" || req.kind === "reminder")
+            triggerEarcon("alert_caution");
           else triggerEarcon("connected");
         } catch {
           // ignore

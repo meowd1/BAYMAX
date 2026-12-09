@@ -46,11 +46,15 @@ def test_alarm_next_occurrence_repeats_and_snooze_cap(tmp_path: Path) -> None:
     now_utc = now_local.astimezone(UTC)
 
     # Same-day future HH:MM
-    next_today = compute_next_occurrence("09:30", "daily", after_utc=now_utc, tz_name="Asia/Kolkata")
+    next_today = compute_next_occurrence(
+        "09:30", "daily", after_utc=now_utc, tz_name="Asia/Kolkata"
+    )
     assert next_today.astimezone(IST) == datetime(2026, 12, 9, 9, 30, tzinfo=IST)
 
     # Weekends from Wednesday skips Thu/Fri to Saturday Dec 12
-    next_wknd = compute_next_occurrence("07:00", "weekends", after_utc=now_utc, tz_name="Asia/Kolkata")
+    next_wknd = compute_next_occurrence(
+        "07:00", "weekends", after_utc=now_utc, tz_name="Asia/Kolkata"
+    )
     assert next_wknd.astimezone(IST) == datetime(2026, 12, 12, 7, 0, tzinfo=IST)
 
     # Specific days:MON,FRI from Wed Dec 9 -> Friday Dec 11
@@ -77,7 +81,9 @@ def test_alarm_next_occurrence_repeats_and_snooze_cap(tmp_path: Path) -> None:
 
     # Ring again -> simulate 3 auto-snoozes then auto-dismiss/reschedule to next day
     for step in range(4):
-        t_pop = datetime.fromisoformat(snoozed["snooze_until"]).astimezone(UTC) + timedelta(seconds=1)
+        t_pop = datetime.fromisoformat(snoozed["snooze_until"]).astimezone(UTC) + timedelta(
+            seconds=1
+        )
         pop_due_alarms(db, tz_name="Asia/Kolkata", now_utc=t_pop)
         expired = auto_snooze_expired_ringing(
             db,
@@ -158,9 +164,23 @@ def test_tasks_ordering_complete_and_delete(tmp_path: Path) -> None:
     now_utc = datetime(2026, 12, 9, 12, 0, tzinfo=IST).astimezone(UTC)
 
     t_low = add_task(db, title="Clean desk", priority="low", now_utc=now_utc)
-    add_task(db, title="Call pharmacy", due_at="2026-12-09T18:00:00+05:30", priority="normal", now_utc=now_utc)
-    add_task(db, title="Urgent report", due_at="2026-12-09T15:00:00+05:30", priority="high", now_utc=now_utc)
-    add_task(db, title="Pay bill", due_at="2026-12-08T18:00:00+05:30", priority="low", now_utc=now_utc)
+    add_task(
+        db,
+        title="Call pharmacy",
+        due_at="2026-12-09T18:00:00+05:30",
+        priority="normal",
+        now_utc=now_utc,
+    )
+    add_task(
+        db,
+        title="Urgent report",
+        due_at="2026-12-09T15:00:00+05:30",
+        priority="high",
+        now_utc=now_utc,
+    )
+    add_task(
+        db, title="Pay bill", due_at="2026-12-08T18:00:00+05:30", priority="low", now_utc=now_utc
+    )
 
     ordered = list_tasks(db, filter_kind="open", now_utc=now_utc)
     # Overdue first ("Pay bill"), then due today sorted high -> normal ("Urgent report", "Call pharmacy"), then undated ("Clean desk")
@@ -185,7 +205,12 @@ def test_tasks_ordering_complete_and_delete(tmp_path: Path) -> None:
 def test_unified_scheduler_respects_guide_alert_priority(tmp_path: Path) -> None:
     db = _db(tmp_path)
     now_past = datetime.now(UTC) - timedelta(seconds=10)
-    set_alarm(db, time_iso_or_hhmm=now_past.astimezone(IST).strftime("%H:%M"), label="Tea", now_utc=now_past - timedelta(minutes=1))
+    set_alarm(
+        db,
+        time_iso_or_hhmm=now_past.astimezone(IST).strftime("%H:%M"),
+        label="Tea",
+        now_utc=now_past - timedelta(minutes=1),
+    )
 
     session = MagicMock()
     session.generate_reply = AsyncMock()

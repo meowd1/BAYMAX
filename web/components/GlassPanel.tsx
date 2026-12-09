@@ -15,13 +15,7 @@ export interface GlassPanelProps {
  * Auto-hiding translucent glass bottom sheet (<=45vh, 250ms ease).
  * Supports swipe-down, touch-pause on countdown, close button, and aria-live announcements.
  */
-export function GlassPanel({
-  panel,
-  title,
-  ttlSeconds,
-  onClose,
-  children,
-}: GlassPanelProps) {
+export function GlassPanel({ panel, title, ttlSeconds, onClose, children }: GlassPanelProps) {
   const pausedRef = useRef(false);
   const remainingMsRef = useRef(ttlSeconds * 1000);
   const startYRef = useRef<number | null>(null);

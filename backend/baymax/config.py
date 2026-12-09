@@ -149,9 +149,7 @@ def get_settings() -> Settings:
         guide_alert_cooldown_ms=int(os.getenv("GUIDE_ALERT_COOLDOWN_MS", "4000")),
         vision_rpm_cap=int(os.getenv("VISION_RPM_CAP", "12")),
         vision_frame_ttl_s=float(os.getenv("VISION_FRAME_TTL_S", "3.0")),
-        vision_internal_secret=os.getenv(
-            "VISION_INTERNAL_SECRET", "baymax-local-internal"
-        ).strip()
+        vision_internal_secret=os.getenv("VISION_INTERNAL_SECRET", "baymax-local-internal").strip()
         or "baymax-local-internal",
         location_provider=os.getenv("LOCATION_PROVIDER", "osm").strip().lower() or "osm",
         nominatim_user_agent=os.getenv(
@@ -169,9 +167,7 @@ def get_settings() -> Settings:
         suggestion_cooldown_min=float(os.getenv("SUGGESTION_COOLDOWN_MIN", "30")),
         emergency_number=os.getenv("EMERGENCY_NUMBER", "112").strip() or "112",
         ambulance_number=os.getenv("AMBULANCE_NUMBER", "108").strip() or "108",
-        mental_health_helpline_name=os.getenv(
-            "MENTAL_HEALTH_HELPLINE_NAME", "Tele-MANAS"
-        ).strip()
+        mental_health_helpline_name=os.getenv("MENTAL_HEALTH_HELPLINE_NAME", "Tele-MANAS").strip()
         or "Tele-MANAS",
         mental_health_helpline_number=os.getenv("MENTAL_HEALTH_HELPLINE_NUMBER", "14416").strip()
         or "14416",
@@ -183,7 +179,8 @@ def get_settings() -> Settings:
             if os.getenv("DEFAULT_THEME", "night").strip().lower() in {"night", "light"}
             else "night"
         ),
-        aurora_enabled=os.getenv("AURORA_ENABLED", "true").strip().lower() not in {"0", "false", "no"},
+        aurora_enabled=os.getenv("AURORA_ENABLED", "true").strip().lower()
+        not in {"0", "false", "no"},
         aurora_mode=os.getenv("AURORA_MODE", "auto").strip().lower() or "auto",
         aurora_max_dpr=float(os.getenv("AURORA_MAX_DPR", "1.5")),
         dock_default=os.getenv("DOCK_DEFAULT", "auto").strip().lower() or "auto",

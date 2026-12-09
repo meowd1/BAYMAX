@@ -50,7 +50,10 @@ export function Feed({ transcripts, toolCalls }: FeedProps) {
               .slice(-15)
               .reverse()
               .map((tc) => (
-                <details key={tc.call_id} className="rounded border border-neutral-100 bg-neutral-50 p-2">
+                <details
+                  key={tc.call_id}
+                  className="rounded border border-neutral-100 bg-neutral-50 p-2"
+                >
                   <summary className="cursor-pointer font-mono text-[11px] text-neutral-800">
                     {tc.name}({JSON.stringify(tc.args)}){" "}
                     {tc.status === "succeeded" ? "✓" : tc.status === "failed" ? "✕" : "…"}{" "}

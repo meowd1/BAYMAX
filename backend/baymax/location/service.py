@@ -147,7 +147,11 @@ class LocationService:
             area_label = rev.area_summary
 
         if coarse:
-            acc_str = f"about {round(acc / 1000, 1)} kilometres" if acc >= 1500 else f"roughly {acc} metres"
+            acc_str = (
+                f"about {round(acc / 1000, 1)} kilometres"
+                if acc >= 1500
+                else f"roughly {acc} metres"
+            )
             raw_summary = (
                 f"Your location accuracy is wider than 50 metres ({acc_str}, likely Wi-Fi or "
                 f"network location), so this is only an approximate area near {area_label}."
@@ -229,9 +233,7 @@ class LocationService:
                 dir_str = f"roughly to the {compass}"
 
             hours_note = (
-                f"listed hours: {p.opening_hours}"
-                if p.opening_hours
-                else "opening hours unknown"
+                f"listed hours: {p.opening_hours}" if p.opening_hours else "opening hours unknown"
             )
             formatted_places.append(
                 {
@@ -322,7 +324,10 @@ class LocationService:
 
         if weather is not None:
             temp = round(weather.temperature_c)
-            if weather.precipitation_probability_pct is not None and weather.precipitation_probability_pct >= 50:
+            if (
+                weather.precipitation_probability_pct is not None
+                and weather.precipitation_probability_pct >= 50
+            ):
                 suggestions.append(
                     f"There is about a {weather.precipitation_probability_pct}% chance of rain soon, "
                     "so please take extra care on slick or wet surfaces."
@@ -350,9 +355,15 @@ class LocationService:
             )
 
         if not suggestions:
-            suggestions.append("Weather lookup is unavailable right now, though I can still check your reminders or water log.")
+            suggestions.append(
+                "Weather lookup is unavailable right now, though I can still check your reminders or water log."
+            )
 
-        if memories and len(suggestions) < 2 and any("water" in m.lower() or "walk" in m.lower() for m in memories):
+        if (
+            memories
+            and len(suggestions) < 2
+            and any("water" in m.lower() or "walk" in m.lower() for m in memories)
+        ):
             suggestions.append("I can also check nearby water or shaded stops if you would like.")
 
         suggestions = suggestions[:2]

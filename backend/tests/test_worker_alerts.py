@@ -90,7 +90,9 @@ def test_worker_discards_stale_alerts_and_interrupts_on_stop() -> None:
 
 
 def test_base_instructions_contains_all_binding_safety_rules() -> None:
-    assert "I'm an extra pair of eyes, not a replacement for your cane or guide." in BASE_INSTRUCTIONS
+    assert (
+        "I'm an extra pair of eyes, not a replacement for your cane or guide." in BASE_INSTRUCTIONS
+    )
     assert CROSSING_LIMITATION in BASE_INSTRUCTIONS
     assert "safe to cross" in BASE_INSTRUCTIONS
     assert "raasta saaf hai" in BASE_INSTRUCTIONS

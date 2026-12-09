@@ -78,11 +78,7 @@ export interface MedicineResult {
 }
 
 export type VisionAnalysisPayload =
-  | HazardsResult
-  | CrossingSceneResult
-  | FoodResult
-  | MedicineResult
-  | Record<string, unknown>;
+  HazardsResult | CrossingSceneResult | FoodResult | MedicineResult | Record<string, unknown>;
 
 export interface GuideAlert {
   type: "guide.alert";

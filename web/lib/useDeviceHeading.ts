@@ -41,8 +41,7 @@ export function useDeviceHeading(active: boolean) {
   const requestPermission = useCallback(async () => {
     if (typeof window === "undefined") return;
     const ctor = window.DeviceOrientationEvent as unknown as
-      | { requestPermission?: RequestPermissionFn }
-      | undefined;
+      { requestPermission?: RequestPermissionFn } | undefined;
     if (ctor && typeof ctor.requestPermission === "function") {
       try {
         const res = await ctor.requestPermission();
@@ -78,7 +77,10 @@ export function useDeviceHeading(active: boolean) {
       if (hasAbsoluteRef.current) return;
       const iosEv = ev as DeviceOrientationEventWithIos;
       let raw: number | null = null;
-      if (typeof iosEv.webkitCompassHeading === "number" && !Number.isNaN(iosEv.webkitCompassHeading)) {
+      if (
+        typeof iosEv.webkitCompassHeading === "number" &&
+        !Number.isNaN(iosEv.webkitCompassHeading)
+      ) {
         raw = iosEv.webkitCompassHeading;
       } else if (ev.absolute && typeof ev.alpha === "number") {
         raw = (360 - ev.alpha + screenAngle()) % 360;
@@ -88,7 +90,8 @@ export function useDeviceHeading(active: boolean) {
       smoothedRef.current = smoothed;
       setState({
         headingDeg: Math.round(smoothed),
-        source: ev.absolute || typeof iosEv.webkitCompassHeading === "number" ? "absolute" : "relative",
+        source:
+          ev.absolute || typeof iosEv.webkitCompassHeading === "number" ? "absolute" : "relative",
       });
     };
 

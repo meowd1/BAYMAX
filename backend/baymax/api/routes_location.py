@@ -105,7 +105,9 @@ async def suggest_for_here(body: SuggestRequest, request: Request) -> dict[str, 
 
     db_path = cfg.resolved_db_path
     water_st = core_water.get_water_status(db_path, tz_name=cfg.baymax_tz)
-    pending_rems = core_reminders.list_reminders(db_path, statuses=("pending",), tz_name=cfg.baymax_tz)
+    pending_rems = core_reminders.list_reminders(
+        db_path, statuses=("pending",), tz_name=cfg.baymax_tz
+    )
     memories = [m["text"] for m in core_memory.list_memories(db_path)]
 
     try:

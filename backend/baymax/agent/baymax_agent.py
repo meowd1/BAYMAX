@@ -122,7 +122,9 @@ class BaymaxAgent(Agent):
             )
             raise
 
-    async def _rpc_phone(self, method: str, payload: dict[str, Any], timeout_s: float = 5.0) -> dict[str, Any]:
+    async def _rpc_phone(
+        self, method: str, payload: dict[str, Any], timeout_s: float = 5.0
+    ) -> dict[str, Any]:
         if self._room is None or not self._room.isconnected() or not self._target_identity:
             return {"ok": True, "skipped": True}
         raw = await self._room.local_participant.perform_rpc(
@@ -178,7 +180,11 @@ class BaymaxAgent(Agent):
             if status == 429:
                 await self._events.emit(
                     "error",
-                    {"code": "vision_quota", "message": "I need a short rest.", "recoverable": True},
+                    {
+                        "code": "vision_quota",
+                        "message": "I need a short rest.",
+                        "recoverable": True,
+                    },
                 )
                 return {"error": "I need a short rest.", "quota_exceeded": True}
             if status >= 400:
@@ -284,7 +290,9 @@ class BaymaxAgent(Agent):
         """Advisory-only crossing description; never judges whether crossing is safe or allowed."""
 
         async def _impl() -> dict[str, Any]:
-            res = await self._analyze_with_stream("crossing_scene", "Describe markings, signal, vehicles only.")
+            res = await self._analyze_with_stream(
+                "crossing_scene", "Describe markings, signal, vehicles only."
+            )
             if "error" in res:
                 return {
                     "summary": f"{res['error']} {CROSSING_LIMITATION}",
@@ -322,9 +330,7 @@ class BaymaxAgent(Agent):
         return await self._run_tool("propose_location_consent", {}, _impl)
 
     @function_tool()
-    async def enable_location(
-        self, confirmed_via: Literal["voice", "gesture"]
-    ) -> dict[str, Any]:
+    async def enable_location(self, confirmed_via: Literal["voice", "gesture"]) -> dict[str, Any]:
         """Enable phone GPS after explicit user consent via voice or thumbs-up gesture."""
 
         async def _impl() -> dict[str, Any]:
@@ -342,9 +348,7 @@ class BaymaxAgent(Agent):
                 logger.debug("location.set RPC skipped: %s", exc)
             return {"enabled": True, "confirmed_via": confirmed_via}
 
-        return await self._run_tool(
-            "enable_location", {"confirmed_via": confirmed_via}, _impl
-        )
+        return await self._run_tool("enable_location", {"confirmed_via": confirmed_via}, _impl)
 
     @function_tool()
     async def location_off(self) -> dict[str, Any]:
@@ -380,7 +384,9 @@ class BaymaxAgent(Agent):
             # Allow up to ~5s for initial device fix if just enabled (GPS or desktop Wi-Fi)
             data: dict[str, Any] = {}
             for _ in range(10):
-                status, data = await self._post_internal("/api/location/where", {"room": self._room_name})
+                status, data = await self._post_internal(
+                    "/api/location/where", {"room": self._room_name}
+                )
                 if status < 400 and "waiting for a" not in str(data.get("summary", "")).lower():
                     break
                 await asyncio.sleep(0.5)
@@ -426,7 +432,9 @@ class BaymaxAgent(Agent):
                 if status < 400 and "no_fix" not in str(data.get("summary", "")):
                     break
                 await asyncio.sleep(0.5)
-            summary = str(data.get("summary", f"Unable to look up nearby places. {GPS_APPROX_CAVEAT}"))
+            summary = str(
+                data.get("summary", f"Unable to look up nearby places. {GPS_APPROX_CAVEAT}")
+            )
             safe_summary, _ = sanitize_location_text(summary, append_gps_caveat=True)
             data["summary"] = safe_summary
             await self._events.emit(
@@ -435,9 +443,7 @@ class BaymaxAgent(Agent):
             )
             return data
 
-        return await self._run_tool(
-            "nearby", {"category": category, "radius_m": radius_m}, _impl
-        )
+        return await self._run_tool("nearby", {"category": category, "radius_m": radius_m}, _impl)
 
     @function_tool()
     async def suggest_for_here(self, opt_in_proactive: bool | None = None) -> dict[str, Any]:
@@ -445,9 +451,7 @@ class BaymaxAgent(Agent):
 
         async def _impl() -> dict[str, Any]:
             if opt_in_proactive is not None:
-                core_profile.set_proactive_suggestions(
-                    self._cfg.resolved_db_path, opt_in_proactive
-                )
+                core_profile.set_proactive_suggestions(self._cfg.resolved_db_path, opt_in_proactive)
             if not core_profile.get_profile_flags(self._cfg.resolved_db_path)["location_enabled"]:
                 self._pending_location_consent = True
                 return {
@@ -542,7 +546,12 @@ class BaymaxAgent(Agent):
 
         return await self._run_tool(
             "set_reminder",
-            {"title": title, "remind_at_iso": remind_at_iso, "in_minutes": in_minutes, "repeat": repeat},
+            {
+                "title": title,
+                "remind_at_iso": remind_at_iso,
+                "in_minutes": in_minutes,
+                "repeat": repeat,
+            },
             _impl,
         )
 
@@ -654,7 +663,9 @@ class BaymaxAgent(Agent):
         )
 
     @function_tool()
-    async def forget_memory(self, query: str | None = None, memory_id: int | None = None) -> dict[str, Any]:
+    async def forget_memory(
+        self, query: str | None = None, memory_id: int | None = None
+    ) -> dict[str, Any]:
         """Delete a saved memory matching query or memory_id."""
 
         async def _impl() -> dict[str, Any]:
@@ -718,7 +729,9 @@ class BaymaxAgent(Agent):
                 tz_name=self._cfg.baymax_tz,
             )
             await self._events.emit("alarm.created", res)
-            alarms = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+            alarms = core_alarms.list_alarms(
+                self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz
+            )
             await self._events.emit(
                 "panel.show",
                 {"panel": "alarms", "items": alarms, "ttl_s": self._cfg.panel_default_ttl_seconds},
@@ -751,7 +764,9 @@ class BaymaxAgent(Agent):
                 self._cfg.resolved_db_path, alarm_id=id, tz_name=self._cfg.baymax_tz
             )
             await self._events.emit("alarm.cancelled", res)
-            alarms = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+            alarms = core_alarms.list_alarms(
+                self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz
+            )
             await self._events.emit(
                 "panel.show",
                 {"panel": "alarms", "items": alarms, "ttl_s": self._cfg.panel_default_ttl_seconds},
@@ -960,7 +975,9 @@ class BaymaxAgent(Agent):
             ttl = max(3, min(30, int(ttl_s)))
             items: Any = []
             if panel == "alarms":
-                items = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+                items = core_alarms.list_alarms(
+                    self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz
+                )
             elif panel == "schedule":
                 items = core_schedule.list_schedule(
                     self._cfg.resolved_db_path, range_kind="today", tz_name=self._cfg.baymax_tz
@@ -1074,7 +1091,10 @@ class BaymaxAgent(Agent):
                 return {"error": str(exc), "candidates": []}
 
             if not candidates:
-                return {"error": f"I could not find an embeddable video for {query}.", "candidates": []}
+                return {
+                    "error": f"I could not find an embeddable video for {query}.",
+                    "candidates": [],
+                }
 
             self._media_candidates = [c.to_dict() for c in candidates]
             self._media_index = 0

@@ -9,7 +9,10 @@
     "prebuild": "node ../scripts/fetch-mediapipe-assets.mjs",
     "build": "next build",
     "start": "NODE_ENV=production node server.mjs",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"app/**/*.{ts,tsx,css}\" \"components/**/*.{ts,tsx}\" \"lib/**/*.ts\" \"styles/**/*.css\" server.mjs next.config.ts eslint.config.mjs",
+    "format:check": "prettier --check \"app/**/*.{ts,tsx,css}\" \"components/**/*.{ts,tsx}\" \"lib/**/*.ts\" \"styles/**/*.css\" server.mjs next.config.ts eslint.config.mjs"
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.26",
@@ -27,6 +30,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "prettier": "^3.10.2",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

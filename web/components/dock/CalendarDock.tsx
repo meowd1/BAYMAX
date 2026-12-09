@@ -136,7 +136,8 @@ export function CalendarDock({
       for (let j = i + 1; j < daySchedule.length; j += 1) {
         const b = daySchedule[j];
         const bStart = parseMinutes(b.start_hhmm);
-        const bEnd = parseMinutes(b.end_hhmm ?? undefined) ?? (bStart !== null ? bStart + 60 : null);
+        const bEnd =
+          parseMinutes(b.end_hhmm ?? undefined) ?? (bStart !== null ? bStart + 60 : null);
         if (bStart !== null && bEnd !== null && bStart < aEnd && bEnd > aStart) {
           ids.add(a.id);
           ids.add(b.id);
@@ -148,9 +149,10 @@ export function CalendarDock({
 
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const nowLabel = `${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}`;
+  const nowLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(
+    2,
+    "0"
+  )}`;
   const nextEventId =
     selectedDate === todayStr
       ? daySchedule.find((ev) => {
@@ -165,7 +167,10 @@ export function CalendarDock({
 
   const waterTotal = state?.water?.total_ml ?? 0;
   const waterGoal = state?.water?.goal_ml ?? 2000;
-  const waterPct = Math.max(0, Math.min(100, Math.round((waterTotal / Math.max(1, waterGoal)) * 100)));
+  const waterPct = Math.max(
+    0,
+    Math.min(100, Math.round((waterTotal / Math.max(1, waterGoal)) * 100))
+  );
 
   const headerDateLabel = formatShortHeaderDate(selectedDate);
 
@@ -269,7 +274,9 @@ export function CalendarDock({
                         </span>
                         <span className="truncate text-[11px] font-medium">{ev.title}</span>
                       </div>
-                      {ev.location && <div className={`truncate text-[9px] ${muted}`}>{ev.location}</div>}
+                      {ev.location && (
+                        <div className={`truncate text-[9px] ${muted}`}>{ev.location}</div>
+                      )}
                     </div>
                     {hasOverlap && (
                       <span className="shrink-0 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[8px] font-semibold uppercase text-amber-300">
@@ -308,12 +315,16 @@ export function CalendarDock({
                       <span
                         aria-hidden="true"
                         className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border text-[8px] ${
-                          done ? "border-[#2EE6C5] bg-[#2EE6C5] text-[#0A1020]" : "border-current/40"
+                          done
+                            ? "border-[#2EE6C5] bg-[#2EE6C5] text-[#0A1020]"
+                            : "border-current/40"
                         }`}
                       >
                         {done ? "✓" : ""}
                       </span>
-                      <span className={`truncate text-[11px] ${done ? "line-through opacity-55" : "font-medium"}`}>
+                      <span
+                        className={`truncate text-[11px] ${done ? "line-through opacity-55" : "font-medium"}`}
+                      >
                         {t.title}
                       </span>
                     </span>
@@ -344,7 +355,10 @@ export function CalendarDock({
         ) : (
           <ul className="space-y-0.5">
             {alarms.slice(0, 2).map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-1.5 px-1 py-0.5 text-[11px]">
+              <li
+                key={a.id}
+                className="flex items-center justify-between gap-1.5 px-1 py-0.5 text-[11px]"
+              >
                 <span className="truncate font-medium">
                   <span className="mr-1 font-mono font-semibold">{a.time_of_day}</span>
                   {a.label}
@@ -378,7 +392,10 @@ export function CalendarDock({
 
   if (isJudge) {
     return (
-      <aside aria-label="Calendar Dock mirror" className="rounded-xl border border-neutral-200 bg-white p-4">
+      <aside
+        aria-label="Calendar Dock mirror"
+        className="rounded-xl border border-neutral-200 bg-white p-4"
+      >
         {renderDockContent(false)}
       </aside>
     );

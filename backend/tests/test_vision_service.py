@@ -20,7 +20,9 @@ from baymax.vision.service import (
 )
 
 
-def _make_jpeg(color: tuple[int, int, int] = (200, 120, 40), size: tuple[int, int] = (640, 480)) -> bytes:
+def _make_jpeg(
+    color: tuple[int, int, int] = (200, 120, 40), size: tuple[int, int] = (640, 480)
+) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format="JPEG", quality=75)
     return buf.getvalue()

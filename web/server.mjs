@@ -42,5 +42,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(port, () => {
-  console.log(`BAYMAX web+WS proxy ready on http://localhost:${port} -> backend ${backendHost}:${backendPort}`);
+  console.log(
+    `BAYMAX web+WS proxy ready on http://localhost:${port} -> backend ${backendHost}:${backendPort}`
+  );
 });

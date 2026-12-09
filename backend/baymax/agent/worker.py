@@ -22,6 +22,7 @@ from livekit.agents import (
     room_io,
 )
 from livekit.agents.cli import AgentsConsole
+from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import google
 
 from baymax.agent.baymax_agent import BaymaxAgent
@@ -270,7 +271,9 @@ async def entrypoint(ctx: JobContext) -> None:
         logger.info("Bound audio session to participant=%s room=%s", target_identity, room_name)
 
     water_status = core_water.get_water_status(db_path, tz_name=cfg.baymax_tz)
-    pending_rems = core_reminders.list_reminders(db_path, statuses=("pending",), tz_name=cfg.baymax_tz)
+    pending_rems = core_reminders.list_reminders(
+        db_path, statuses=("pending",), tz_name=cfg.baymax_tz
+    )
     saved_memories = [m["text"] for m in core_memory.list_memories(db_path)]
     loc_enabled = core_profile.get_profile_flags(db_path)["location_enabled"]
     instructions = build_instructions(
@@ -281,16 +284,18 @@ async def entrypoint(ctx: JobContext) -> None:
         location_enabled=loc_enabled,
     )
 
-    events = EventPublisher(room=None if is_console else ctx.room, session_id=room_name, db_path=db_path)
+    events = EventPublisher(
+        room=None if is_console else ctx.room, session_id=room_name, db_path=db_path
+    )
 
     model = google.realtime.RealtimeModel(
         model=cfg.gemini_model,
         voice=cfg.gemini_voice,
-        api_key=cfg.google_api_key or None,
+        api_key=cfg.google_api_key or NOT_GIVEN,
         instructions=instructions,
     )
 
-    session = AgentSession(llm=model)
+    session: AgentSession[Any] = AgentSession(llm=model)
     agent = BaymaxAgent(
         instructions=instructions,
         settings=cfg,
@@ -302,7 +307,9 @@ async def entrypoint(ctx: JobContext) -> None:
 
     @session.on("agent_state_changed")
     def _on_state_changed(ev: AgentStateChangedEvent) -> None:
-        asyncio.create_task(events.emit("state.changed", {"state": str(ev.new_state)}, persist=False))
+        asyncio.create_task(
+            events.emit("state.changed", {"state": str(ev.new_state)}, persist=False)
+        )
 
     @session.on("user_input_transcribed")
     def _on_user_transcribed(ev: UserInputTranscribedEvent) -> None:
@@ -328,7 +335,11 @@ async def entrypoint(ctx: JobContext) -> None:
     vision_chunks: dict[str, tuple[float, int, str, str, dict[int, str]]] = {}
 
     def _on_data_received(packet: rtc.DataPacket) -> None:
-        if target_identity and packet.participant and packet.participant.identity != target_identity:
+        if (
+            target_identity
+            and packet.participant
+            and packet.participant.identity != target_identity
+        ):
             return
         if packet.topic == "baymax.vision":
             try:

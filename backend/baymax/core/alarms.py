@@ -115,14 +115,14 @@ def _format_row(row: Any, tz_name: str) -> dict[str, Any]:
     next_ring_at = row["next_ring_at"]
     next_ring_local = None
     if next_ring_at:
-        next_ring_local = datetime.fromisoformat(next_ring_at).astimezone(tz).strftime(
-            "%Y-%m-%d %H:%M %Z"
+        next_ring_local = (
+            datetime.fromisoformat(next_ring_at).astimezone(tz).strftime("%Y-%m-%d %H:%M %Z")
         )
     snooze_until = row["snooze_until"]
     snooze_local = None
     if snooze_until:
-        snooze_local = datetime.fromisoformat(snooze_until).astimezone(tz).strftime(
-            "%Y-%m-%d %H:%M %Z"
+        snooze_local = (
+            datetime.fromisoformat(snooze_until).astimezone(tz).strftime("%Y-%m-%d %H:%M %Z")
         )
     return {
         "id": int(row["id"]),
@@ -171,7 +171,7 @@ def set_alarm(
             """,
             (user_id, clean_label, time_of_day, norm_repeat, ring_iso, created_iso),
         )
-        alarm_id = int(cur.lastrowid)
+        alarm_id = int(cur.lastrowid or 0)
         row = conn.execute("SELECT * FROM alarms WHERE id = ?", (alarm_id,)).fetchone()
     return _format_row(row, tz_name)
 
@@ -295,9 +295,7 @@ def snooze_alarm(
             updated = conn.execute("SELECT * FROM alarms WHERE id = ?", (aid,)).fetchone()
             return _format_row(updated, tz_name)
 
-    return dismiss_alarm(
-        db_path, alarm_id=aid, tz_name=tz_name, user_id=user_id, now_utc=current
-    )
+    return dismiss_alarm(db_path, alarm_id=aid, tz_name=tz_name, user_id=user_id, now_utc=current)
 
 
 def dismiss_alarm(

@@ -31,7 +31,7 @@ def log_mood(
             """,
             (user_id, score, clean_label, note.strip() if note else None, ts),
         )
-        mood_id = int(cur.lastrowid)
+        mood_id = int(cur.lastrowid or 0)
     return {"id": mood_id, "score": score, "label": clean_label, "logged_at": ts}
 
 

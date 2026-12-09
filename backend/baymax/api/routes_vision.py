@@ -48,9 +48,7 @@ def _require_internal_auth(request: Request) -> None:
 
 
 @router.post("/api/vision/frame")
-async def ingest_vision_frame_http(
-    body: FrameUploadRequest, request: Request
-) -> dict[str, bool]:
+async def ingest_vision_frame_http(body: FrameUploadRequest, request: Request) -> dict[str, bool]:
     """Internal RAM-only fallback frame upload when /ws/vision is unreachable (e.g. cloud proxy)."""
     _require_internal_auth(request)
     try:

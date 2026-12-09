@@ -104,7 +104,7 @@ def add_event(
                 created_iso,
             ),
         )
-        new_id = int(cur.lastrowid)
+        new_id = int(cur.lastrowid or 0)
         row = conn.execute("SELECT * FROM schedule_items WHERE id = ?", (new_id,)).fetchone()
 
     item = _format_event(row, tz_name)

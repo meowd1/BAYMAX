@@ -10,7 +10,10 @@ export interface FrameStreamOptions {
   facing: "rear" | "front";
   fps: number;
   mode?: "wearable" | "handheld";
-  onFallbackFrame?: (blob: Blob, meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }) => void;
+  onFallbackFrame?: (
+    blob: Blob,
+    meta: { mode: "wearable" | "handheld"; facing: "rear" | "front" }
+  ) => void;
   onError?: (message: string) => void;
 }
 
@@ -158,7 +161,11 @@ export function useFrameStream({
           } catch (err) {
             lastErr = err;
             const name = err instanceof Error ? err.name : "";
-            if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+            if (
+              name === "NotAllowedError" ||
+              name === "PermissionDeniedError" ||
+              name === "SecurityError"
+            ) {
               throw err;
             }
             if (name === "NotReadableError" || name === "AbortError") {

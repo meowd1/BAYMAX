@@ -53,7 +53,11 @@ async def create_session(request: Request) -> dict[str, str]:
     if not origin:
         forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
         forwarded_proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
-        origin = f"{forwarded_proto}://{forwarded_host}".rstrip("/") if forwarded_host else cfg.frontend_origin.rstrip("/")
+        origin = (
+            f"{forwarded_proto}://{forwarded_host}".rstrip("/")
+            if forwarded_host
+            else cfg.frontend_origin.rstrip("/")
+        )
     phone_url = f"{origin}/?room={room}&pair={pair_code}"
     return {
         "room": room,

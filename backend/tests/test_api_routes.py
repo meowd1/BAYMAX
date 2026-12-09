@@ -46,7 +46,9 @@ def test_session_pairing_and_vision_ws_flow(monkeypatch, tmp_path) -> None:
         assert ok.status_code == 200
         tok_body = ok.json()
         assert tok_body["visionToken"]
-        reuse = client.post("/api/token", json={"room": room, "pairCode": pair_code, "role": "phone"})
+        reuse = client.post(
+            "/api/token", json={"room": room, "pairCode": pair_code, "role": "phone"}
+        )
         assert reuse.status_code == 401
 
         # Wire fake GenAI client on app.state.vision for deterministic HTTP/WS test
