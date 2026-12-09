@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Participant, Room, RoomEvent } from "livekit-client";
+import { Room } from "livekit-client";
 import { Orb } from "@/components/Orb";
 import { CalendarDock } from "@/components/dock/CalendarDock";
 import { Feed, type TranscriptLine } from "@/components/judge/Feed";
@@ -12,14 +12,19 @@ import { TodayState } from "@/components/judge/TodayState";
 import { AlarmsPanel } from "@/components/panels/AlarmsPanel";
 import { SchedulePanel } from "@/components/panels/SchedulePanel";
 import { TasksPanel } from "@/components/panels/TasksPanel";
-import { buildWsUrl, createSession, getTodayState } from "@/lib/api";
-import { applyJudgeEvent } from "@/lib/judgeEvents";
+import { buildWsUrl, getTodayState } from "@/lib/api";
+import {
+  attachJudgeRoomListeners,
+  createOrAttachSession,
+  readFreshLocalRoom,
+  readInitialJudgeRoom,
+  syncJudgeRoomParticipants,
+} from "@/lib/judgeEvents";
 import type {
   GuideAlert,
   GuideState,
   JudgeSnapshot,
   OrbVisualState,
-  ProtocolEnvelope,
   TodayStateResponse,
   ToolCallEventData,
   VisionAnalysisSnapshot,
@@ -28,14 +33,19 @@ import type {
 function JudgeHeader({
   roomCode,
   connStatus,
+  detectedRoom,
+  onAttachRoom,
   onNewSession,
 }: {
   roomCode: string | null;
   connStatus: string;
+  detectedRoom: string | null;
+  onAttachRoom: (room: string) => void;
   onNewSession: () => void;
 }) {
+  const showAttach = Boolean(detectedRoom && detectedRoom !== roomCode);
   return (
-    <header className="flex items-center justify-between border-b border-neutral-200 bg-white px-5 py-3 text-xs">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-white px-5 py-3 text-xs">
       <div className="flex items-center gap-3">
         <span className="font-semibold tracking-tight text-neutral-900">
           BAYMAX — behind the glass
@@ -45,13 +55,24 @@ function JudgeHeader({
         </span>
         <span className="text-neutral-500">{connStatus}</span>
       </div>
-      <button
-        type="button"
-        onClick={onNewSession}
-        className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-700 hover:bg-neutral-50"
-      >
-        New session
-      </button>
+      <div className="flex items-center gap-2">
+        {showAttach && detectedRoom && (
+          <button
+            type="button"
+            onClick={() => onAttachRoom(detectedRoom)}
+            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-800 hover:bg-emerald-100"
+          >
+            Watch active room ({detectedRoom})
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onNewSession}
+          className="rounded-lg border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-700 hover:bg-neutral-50"
+        >
+          New session
+        </button>
+      </div>
     </header>
   );
 }
@@ -82,6 +103,58 @@ function JudgeBottomPanels({ todayState }: { todayState: TodayStateResponse | nu
   );
 }
 
+interface JudgeWsTargets {
+  sessionGenRef: { current: number };
+  wsRef: { current: WebSocket | null };
+  wsTimerRef: { current: number | null };
+  setThumbnailB64: (val: string | null) => void;
+  setCapturedAt: (val: number | null) => void;
+  setAnalysis: (val: VisionAnalysisSnapshot | null) => void;
+  setGuideState: (val: GuideState) => void;
+  setAlerts: (val: GuideAlert[]) => void;
+}
+
+function applyJudgeSnapshot(snap: JudgeSnapshot, t: JudgeWsTargets): void {
+  if (snap.type !== "judge.snapshot") return;
+  if (snap.thumbnail_b64) t.setThumbnailB64(snap.thumbnail_b64);
+  if (snap.captured_at) t.setCapturedAt(snap.captured_at);
+  if (snap.analysis) t.setAnalysis(snap.analysis);
+  if (snap.guide_state) t.setGuideState(snap.guide_state);
+  if (snap.alerts) t.setAlerts(snap.alerts);
+}
+
+function openJudgeWebSocket(room: string, token: string, gen: number, t: JudgeWsTargets): void {
+  const ws = new WebSocket(
+    buildWsUrl(`/ws/judge?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`)
+  );
+  ws.onmessage = (ev) => {
+    try {
+      applyJudgeSnapshot(JSON.parse(String(ev.data)) as JudgeSnapshot, t);
+    } catch {
+      // ignore invalid snapshot
+    }
+  };
+  ws.onclose = () => {
+    if (t.sessionGenRef.current !== gen) return;
+    t.wsTimerRef.current = window.setTimeout(() => {
+      if (t.sessionGenRef.current === gen) openJudgeWebSocket(room, token, gen, t);
+    }, 1500);
+  };
+  t.wsRef.current = ws;
+}
+
+function cleanupJudgeResources(refs: {
+  sessionGenRef: { current: number };
+  wsTimerRef: { current: number | null };
+  wsRef: { current: WebSocket | null };
+  lkRoomRef: { current: Room | null };
+}): void {
+  refs.sessionGenRef.current += 1;
+  if (refs.wsTimerRef.current !== null) window.clearTimeout(refs.wsTimerRef.current);
+  refs.wsRef.current?.close();
+  void refs.lkRoomRef.current?.disconnect();
+}
+
 export default function JudgePage() {
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [pairCode, setPairCode] = useState<string | null>(null);
@@ -101,10 +174,13 @@ export default function JudgePage() {
   const [alerts, setAlerts] = useState<GuideAlert[]>([]);
   const [phoneTheme, setPhoneTheme] = useState<"night" | "light">("night");
   const [mediaStatusLine, setMediaStatusLine] = useState<string | null>(null);
+  const [detectedRoom, setDetectedRoom] = useState<string | null>(null);
 
   const lkRoomRef = useRef<Room | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const wsTimerRef = useRef<number | null>(null);
   const lastSeqRef = useRef<number>(0);
+  const sessionGenRef = useRef<number>(0);
 
   const refreshState = useCallback(async (room: string) => {
     try {
@@ -112,77 +188,64 @@ export default function JudgePage() {
       setTodayState(st);
       if (st.guide_state) setGuideState(st.guide_state);
       if (st.alerts) setAlerts(st.alerts);
+      if (st.analysis) setAnalysis(st.analysis);
     } catch {
       // retry on next event
     }
   }, []);
 
-  const connectJudgeWs = useCallback((room: string, token: string) => {
-    const ws = new WebSocket(
-      buildWsUrl(`/ws/judge?room=${encodeURIComponent(room)}&token=${encodeURIComponent(token)}`)
-    );
-    ws.onmessage = (ev) => {
-      try {
-        const snap = JSON.parse(String(ev.data)) as JudgeSnapshot;
-        if (snap.type !== "judge.snapshot") return;
-        if (snap.thumbnail_b64) setThumbnailB64(snap.thumbnail_b64);
-        if (snap.captured_at) setCapturedAt(snap.captured_at);
-        if (snap.analysis) setAnalysis(snap.analysis);
-        if (snap.guide_state) setGuideState(snap.guide_state);
-        if (snap.alerts) setAlerts(snap.alerts);
-      } catch {
-        // ignore invalid snapshot
+  const connectJudgeWs = useCallback(
+    (room: string, token: string, gen: number) =>
+      openJudgeWebSocket(room, token, gen, {
+        sessionGenRef,
+        wsRef,
+        wsTimerRef,
+        setThumbnailB64,
+        setCapturedAt,
+        setAnalysis,
+        setGuideState,
+        setAlerts,
+      }),
+    []
+  );
+
+  const startSession = useCallback(
+    async (targetRoom?: string) => {
+      const gen = ++sessionGenRef.current;
+      if (wsTimerRef.current !== null) window.clearTimeout(wsTimerRef.current);
+      wsRef.current?.close();
+      wsRef.current = null;
+      if (lkRoomRef.current) {
+        await lkRoomRef.current.disconnect();
+        lkRoomRef.current = null;
       }
-    };
-    wsRef.current = ws;
-  }, []);
+      if (sessionGenRef.current !== gen) return;
 
-  const startNewSession = useCallback(async () => {
-    wsRef.current?.close();
-    wsRef.current = null;
-    if (lkRoomRef.current) {
-      await lkRoomRef.current.disconnect();
-      lkRoomRef.current = null;
-    }
+      setConnStatus("creating");
+      setPhoneConnected(false);
+      setOrbState("disconnected");
+      setTranscripts([]);
+      setToolCalls([]);
+      setThumbnailB64(null);
+      setAnalysis(null);
+      setAlerts([]);
+      lastSeqRef.current = 0;
 
-    setConnStatus("creating");
-    setPhoneConnected(false);
-    setOrbState("disconnected");
-    setTranscripts([]);
-    setToolCalls([]);
-    setThumbnailB64(null);
-    setAnalysis(null);
-    setAlerts([]);
-    lastSeqRef.current = 0;
+      try {
+        const sess = await createOrAttachSession(targetRoom);
+        if (sessionGenRef.current !== gen) return;
 
-    try {
-      const sess = await createSession();
-      setRoomCode(sess.room);
-      setPairCode(sess.pairCode);
-      setPhoneUrl(sess.phoneUrl);
-      void refreshState(sess.room);
-      connectJudgeWs(sess.room, sess.visionToken);
+        setRoomCode(sess.room);
+        setPairCode(sess.pairCode);
+        setPhoneUrl(sess.phoneUrl);
+        void refreshState(sess.room);
+        connectJudgeWs(sess.room, sess.visionToken, gen);
 
-      const room = new Room();
-      lkRoomRef.current = room;
-      const syncPhoneConnected = () => {
-        setPhoneConnected(
-          Array.from(room.remoteParticipants.values()).some((p) => p.identity.startsWith("phone-"))
-        );
-      };
-
-      room.on(RoomEvent.ParticipantConnected, (p: Participant) => {
-        if (p.identity.startsWith("phone-")) setPhoneConnected(true);
-      });
-      room.on(RoomEvent.ParticipantDisconnected, syncPhoneConnected);
-      room.on(RoomEvent.DataReceived, (payload: Uint8Array, _p, _k, topic?: string) => {
-        if (topic !== "baymax.events") return;
-        try {
-          const env = JSON.parse(new TextDecoder().decode(payload)) as ProtocolEnvelope;
-          if (lastSeqRef.current > 0 && env.seq > lastSeqRef.current + 1)
-            void refreshState(sess.room);
-          lastSeqRef.current = env.seq;
-          applyJudgeEvent(env, {
+        const room = new Room();
+        lkRoomRef.current = room;
+        attachJudgeRoomListeners(
+          room,
+          {
             room: sess.room,
             refreshState,
             setOrbState,
@@ -194,27 +257,37 @@ export default function JudgePage() {
             setMediaStatusLine,
             setAnalysis,
             setGuideState,
-          });
-        } catch {
-          // ignore malformed event
-        }
-      });
+          },
+          lastSeqRef,
+          setPhoneConnected
+        );
 
-      await room.connect(sess.livekitUrl, sess.judgeToken);
-      setConnStatus("connected");
-    } catch {
-      setConnStatus("error");
-    }
-  }, [connectJudgeWs, refreshState]);
+        await room.connect(sess.livekitUrl, sess.judgeToken);
+        if (sessionGenRef.current !== gen) {
+          await room.disconnect();
+          return;
+        }
+        syncJudgeRoomParticipants(room, setPhoneConnected, setOrbState);
+        setConnStatus("connected");
+      } catch {
+        if (sessionGenRef.current === gen) setConnStatus("error");
+      }
+    },
+    [connectJudgeWs, refreshState]
+  );
 
   useEffect(() => {
-    const id = window.setTimeout(() => void startNewSession(), 0);
+    const id = window.setTimeout(() => void startSession(readInitialJudgeRoom()), 0);
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === "baymax.last_room") setDetectedRoom(readFreshLocalRoom() ?? null);
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
       window.clearTimeout(id);
-      wsRef.current?.close();
-      void lkRoomRef.current?.disconnect();
+      window.removeEventListener("storage", onStorage);
+      cleanupJudgeResources({ sessionGenRef, wsTimerRef, wsRef, lkRoomRef });
     };
-  }, [startNewSession]);
+  }, [startSession]);
 
   const auroraCalm = orbState !== "speaking" && orbState !== "listening" && orbState !== "thinking";
 
@@ -223,7 +296,9 @@ export default function JudgePage() {
       <JudgeHeader
         roomCode={roomCode}
         connStatus={connStatus}
-        onNewSession={() => void startNewSession()}
+        detectedRoom={detectedRoom}
+        onAttachRoom={(room) => void startSession(room)}
+        onNewSession={() => void startSession()}
       />
 
       <main className="mx-auto grid max-w-6xl grid-cols-1 gap-4 p-4 lg:grid-cols-12">

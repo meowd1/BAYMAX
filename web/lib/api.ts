@@ -42,11 +42,11 @@ export async function getHealth(): Promise<HealthResponse> {
   return (await res.json()) as HealthResponse;
 }
 
-export async function createSession(): Promise<SessionResponse> {
+export async function createSession(room?: string): Promise<SessionResponse> {
   const res = await fetch(buildApiUrl("/api/session"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
+    body: JSON.stringify(room ? { room } : {}),
   });
   if (!res.ok) throw new Error(`Session creation failed (${res.status})`);
   return (await res.json()) as SessionResponse;

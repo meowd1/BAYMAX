@@ -194,6 +194,14 @@ export async function connectBaymaxRoomSession(args: {
   });
   args.setRoomName(tokenRes.room);
   args.setVisionToken(tokenRes.visionToken);
+  try {
+    window.localStorage.setItem(
+      "baymax.last_room",
+      JSON.stringify({ room: tokenRes.room, ts: Date.now() })
+    );
+  } catch {
+    // localStorage optional
+  }
 
   const room = new Room({ adaptiveStream: false, dynacast: false });
   args.roomRef.current = room;

@@ -80,6 +80,9 @@ describe("Judge dashboard components and serverBackend helper", () => {
       />
     );
     expect(screen.getAllByText(/1234/).length).toBeGreaterThanOrEqual(1);
+    const link = screen.getByRole("link", { name: /Open phone view/i });
+    expect(link).toHaveAttribute("href", "https://baymax.test/?room=bx-1&pair=1234");
+    expect(screen.getByRole("button", { name: /Copy link/i })).toBeInTheDocument();
 
     rerender(
       <PairingQR

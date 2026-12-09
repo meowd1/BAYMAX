@@ -420,3 +420,29 @@ def test_guardian_step_hash_dedupe_and_cooldown() -> None:
     # Different frame within 4s caution cooldown is suppressed
     svc.ingest_frame("bx-HD", _jpeg((20, 30, 40)), now=101.0)
     assert asyncio.run(mgr.step_once("bx-HD", now=101.5)) is None
+
+
+def test_judge_session_loopback_attach_and_remote_reject(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    db_path = str(tmp_path / "sess.db")
+    migrate(db_path)
+    monkeypatch.setenv("BAYMAX_DB_PATH", db_path)
+    monkeypatch.setenv("LIVEKIT_URL", "wss://example.livekit.cloud")
+    monkeypatch.setenv("LIVEKIT_API_KEY", "testkey")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "testsecret_minimum_32_bytes_len!!")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app()) as client:
+            ok_res = client.post("/api/session", json={"room": "bx-ATT1"})
+            assert ok_res.status_code == 200
+            assert ok_res.json()["room"] == "bx-ATT1"
+
+            bad_res = client.post(
+                "/api/session",
+                json={"room": "bx-ATT1"},
+                headers={"x-forwarded-for": "203.0.113.5"},
+            )
+            assert bad_res.status_code == 403
+    finally:
+        get_settings.cache_clear()

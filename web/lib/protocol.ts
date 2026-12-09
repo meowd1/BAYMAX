@@ -261,6 +261,7 @@ export interface TodayStateResponse {
   summary_hint: Record<string, unknown>;
   guide_state: GuideState;
   alerts: GuideAlert[];
+  analysis?: VisionAnalysisSnapshot | null;
   location_enabled?: boolean;
 }
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from baymax.api.rate_limit import SlidingWindowRateLimiter, client_key_from_headers
@@ -31,12 +33,40 @@ logger = logging.getLogger("baymax.routes_state")
 router = APIRouter(prefix="/api")
 
 
+_ROOM_CODE_RE = re.compile(r"^bx-[A-Za-z0-9_-]{3,32}$")
+
+
+class SessionRequest(BaseModel):
+    room: str | None = Field(default=None, max_length=64)
+
+
 class TokenRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     room: str | None = Field(default=None, max_length=64)
     pair_code: str | None = Field(default=None, alias="pairCode", max_length=16)
     role: str = Field(default="phone", max_length=16)
+
+
+def _is_loopback_request(request: Request) -> bool:
+    if request.headers.get("x-forwarded-for"):
+        return False
+    host = request.client.host if request.client else ""
+    return host in {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _resolve_session_room(body: SessionRequest | None, request: Request) -> str:
+    requested = (body.room or "").strip() if body else ""
+    if not requested:
+        return generate_room_name()
+    if not _is_loopback_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Attaching to an existing room is only allowed on localhost.",
+        )
+    if not _ROOM_CODE_RE.fullmatch(requested):
+        raise HTTPException(status_code=400, detail="Invalid room format.")
+    return requested
 
 
 def _enforce_rate_limit(request: Request, bucket: str, limit: int) -> None:
@@ -52,15 +82,18 @@ def _enforce_rate_limit(request: Request, bucket: str, limit: int) -> None:
 
 
 @router.post("/session")
-async def create_session(request: Request) -> dict[str, str]:
-    """Called by /judge to create a room, single-use pairing code, and subscribe-only token."""
+async def create_session(
+    request: Request,
+    body: Annotated[SessionRequest | None, Body()] = None,
+) -> dict[str, str]:
+    """Called by /judge to create (or on localhost, attach to) a room and subscribe-only tokens."""
     _enforce_rate_limit(request, "session", limit=20)
     cfg = get_settings()
     if not cfg.has_livekit:
         raise HTTPException(status_code=503, detail="LiveKit credentials not configured.")
 
     pairings: PairingStore = request.app.state.pairings
-    room = generate_room_name()
+    room = _resolve_session_room(body, request)
     pair_code = pairings.create(room)
     judge_token, _ = mint_livekit_token(cfg, room=room, role="judge", include_dispatch=False)
     vision_token = mint_vision_token(cfg, room=room, role="judge")
@@ -150,6 +183,7 @@ async def get_today_state(
 
     guide_state = {"active": False, "degraded": False, "reason": None}
     alerts: list[dict[str, object]] = []
+    analysis: dict[str, object] | None = None
     if room:
         vision = request.app.state.vision
         st = vision.get_room(room)
@@ -159,6 +193,7 @@ async def get_today_state(
             "reason": st.guide_reason,
         }
         alerts = list(st.alerts)[-10:]
+        analysis = st.last_analysis
 
     return {
         "water": water,
@@ -172,6 +207,7 @@ async def get_today_state(
         "summary_hint": summary,
         "guide_state": guide_state,
         "alerts": alerts,
+        "analysis": analysis,
         "location_enabled": get_profile_flags(db_path)["location_enabled"],
     }
 

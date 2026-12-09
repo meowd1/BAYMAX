@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyJudgeEvent, type JudgeEventSink } from "@/lib/judgeEvents";
+import {
+  applyJudgeEvent,
+  readFreshLocalRoom,
+  readInitialJudgeRoom,
+  type JudgeEventSink,
+} from "@/lib/judgeEvents";
 import type { ProtocolEnvelope } from "@/lib/protocol";
 
 function makeSink(): JudgeEventSink & {
@@ -54,10 +59,29 @@ describe("applyJudgeEvent", () => {
     applyJudgeEvent(env("web.opened", { site: "wikipedia" }), sink);
     expect(sink.calls.media).toEqual(["Now playing (playing): Rain", "Opened: wikipedia"]);
 
-    applyJudgeEvent(env("guide.state", { active: true }), sink);
+    applyJudgeEvent(
+      env("guide.state", { active: true, degraded: true, reason: "dark" }),
+      sink
+    );
     expect(sink.calls.guide).toHaveLength(1);
 
     applyJudgeEvent(env("task.updated", {}), sink);
+    applyJudgeEvent(env("guide.alert", {}), sink);
     expect(sink.refreshState).toHaveBeenCalledWith("bx-test");
+  });
+
+  it("reads recent local dev room when stored within 15 minutes", () => {
+    window.localStorage.setItem(
+      "baymax.last_room",
+      JSON.stringify({ room: "bx-LOCAL1", ts: Date.now() })
+    );
+    expect(readFreshLocalRoom()).toBe("bx-LOCAL1");
+    expect(readInitialJudgeRoom()).toBe("bx-LOCAL1");
+    window.localStorage.setItem(
+      "baymax.last_room",
+      JSON.stringify({ room: "bx-STALE", ts: Date.now() - 20 * 60 * 1000 })
+    );
+    expect(readFreshLocalRoom()).toBeUndefined();
+    window.localStorage.removeItem("baymax.last_room");
   });
 });
