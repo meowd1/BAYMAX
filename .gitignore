@@ -19,8 +19,23 @@ __pycache__/
 node_modules/
 web/.next/
 web/out/
+coverage/
+
+# Recreated binary / ML assets (fetched by scripts/fetch-mediapipe-assets.mjs)
+web/public/mediapipe/
+web/public/models/
+*.wasm
+*.task
+*.tflite
+*.onnx
+*.bin
+
+# Logs & bundles
+*.log
+*.bundle
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
+.idea/

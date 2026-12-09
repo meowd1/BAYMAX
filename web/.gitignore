@@ -33,6 +33,15 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# recreated MediaPipe WASM & model binaries
+/public/mediapipe/
+/public/models/
+*.wasm
+*.task
+*.tflite
+*.onnx
+*.bin
+
 # vercel
 .vercel
 
