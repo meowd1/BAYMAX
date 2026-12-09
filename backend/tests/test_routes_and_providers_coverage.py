@@ -198,7 +198,7 @@ def test_vision_model_fallback_cooldown_and_schemas() -> None:
     )
     assert hz.items[0].clock_position == 12
 
-    class _RateLimitErr(Exception):
+    class _RateLimitError(Exception):
         status_code = 429
 
     calls: list[str] = []
@@ -206,7 +206,7 @@ def test_vision_model_fallback_cooldown_and_schemas() -> None:
     async def _gen_with_429(model: str, **_kwargs: Any) -> Any:
         calls.append(model)
         if model == "gemini-3.8-flash":
-            raise _RateLimitErr("429 quota")
+            raise _RateLimitError("429 quota")
         return SimpleNamespace(
             text=json.dumps(
                 {"summary": "Desk lamp", "key_objects": ["lamp"], "scene_quality": "ok"}
@@ -231,7 +231,7 @@ def test_vision_model_fallback_cooldown_and_schemas() -> None:
 
     # When all models fail -> VisionQuotaError or VisionError
     async def _always_429(model: str, **_kwargs: Any) -> Any:
-        raise _RateLimitErr("429")
+        raise _RateLimitError("429")
 
     svc2 = VisionService(
         cfg,
@@ -248,83 +248,85 @@ def test_vision_model_fallback_cooldown_and_schemas() -> None:
         VisionService(Settings(google_api_key=""))._get_client()
 
 
-def test_osm_and_google_providers_plus_service_branches(monkeypatch) -> None:
-    class _Resp:
-        def __init__(self, status: int, payload: Any) -> None:
-            self.status = status
-            self._payload = payload
+class _FakeGeoResp:
+    def __init__(self, status: int, payload: Any) -> None:
+        self.status = status
+        self._payload = payload
 
-        async def json(self, **_kwargs: Any) -> Any:
-            return self._payload
+    async def json(self, **_kwargs: Any) -> Any:
+        return self._payload
 
-        async def __aenter__(self) -> Self:
-            return self
+    async def __aenter__(self) -> Self:
+        return self
 
-        async def __aexit__(self, *_args: object) -> None:
-            return None
+    async def __aexit__(self, *_args: object) -> None:
+        return None
 
-    class _Http:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
 
-        def get(self, url: str, **_kwargs: object) -> _Resp:
-            if "nominatim" in url:
-                return _Resp(
-                    200,
-                    {
-                        "address": {
-                            "road": "Church St",
-                            "suburb": "Shanthala Nagar",
-                            "city": "Bengaluru",
-                            "postcode": "560001",
+class _FakeGeoHttp:
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        pass
+
+    def get(self, url: str, **_kwargs: object) -> _FakeGeoResp:
+        if "nominatim" in url:
+            return _FakeGeoResp(
+                200,
+                {
+                    "address": {
+                        "road": "Church St",
+                        "suburb": "Shanthala Nagar",
+                        "city": "Bengaluru",
+                        "postcode": "560001",
+                    }
+                },
+            )
+        if "maps.googleapis.com" in url:
+            return _FakeGeoResp(200, {"results": [{"formatted_address": "1 MG Road, Bengaluru"}]})
+        return _FakeGeoResp(404, {})
+
+    def post(self, url: str, **_kwargs: object) -> _FakeGeoResp:
+        if "overpass" in url:
+            return _FakeGeoResp(
+                200,
+                {
+                    "elements": [
+                        {
+                            "lat": 12.975,
+                            "lon": 77.601,
+                            "tags": {"name": "Apollo Pharmacy", "opening_hours": "08:00-22:00"},
+                        },
+                        {
+                            "center": {"lat": 12.976, "lon": 77.602},
+                            "tags": {"name": "Green Pharmacy"},
+                        },
+                    ]
+                },
+            )
+        if "places.googleapis.com" in url:
+            return _FakeGeoResp(
+                200,
+                {
+                    "places": [
+                        {
+                            "displayName": {"text": "Care Clinic"},
+                            "location": {"latitude": 12.973, "longitude": 77.600},
                         }
-                    },
-                )
-            if "maps.googleapis.com" in url:
-                return _Resp(200, {"results": [{"formatted_address": "1 MG Road, Bengaluru"}]})
-            return _Resp(404, {})
+                    ]
+                },
+            )
+        return _FakeGeoResp(500, {})
 
-        def post(self, url: str, **_kwargs: object) -> _Resp:
-            if "overpass" in url:
-                return _Resp(
-                    200,
-                    {
-                        "elements": [
-                            {
-                                "lat": 12.975,
-                                "lon": 77.601,
-                                "tags": {"name": "Apollo Pharmacy", "opening_hours": "08:00-22:00"},
-                            },
-                            {
-                                "center": {"lat": 12.976, "lon": 77.602},
-                                "tags": {"name": "Green Pharmacy"},
-                            },
-                        ]
-                    },
-                )
-            if "places.googleapis.com" in url:
-                return _Resp(
-                    200,
-                    {
-                        "places": [
-                            {
-                                "displayName": {"text": "Care Clinic"},
-                                "location": {"latitude": 12.973, "longitude": 77.600},
-                            }
-                        ]
-                    },
-                )
-            return _Resp(500, {})
+    async def __aenter__(self) -> Self:
+        return self
 
-        async def __aenter__(self) -> Self:
-            return self
+    async def __aexit__(self, *_args: object) -> None:
+        return None
 
-        async def __aexit__(self, *_args: object) -> None:
-            return None
 
+def test_osm_and_google_providers_plus_service_branches(monkeypatch) -> None:
     import baymax.location.providers as prov_mod
 
-    monkeypatch.setattr(prov_mod.aiohttp, "ClientSession", _Http)
+    monkeypatch.setattr(prov_mod.aiohttp, "ClientSession", _FakeGeoHttp)
 
     cfg = Settings(nominatim_user_agent="BAYMAX-Test/1.0", google_maps_api_key="gm-key")
     osm = OsmLocationProvider(cfg)

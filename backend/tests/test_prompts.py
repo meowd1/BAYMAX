@@ -15,7 +15,7 @@ def test_base_instructions_matches_docs_verbatim() -> None:
     start = doc_text.index("```text\n") + len("```text\n")
     end = doc_text.index("\n```", start)
     expected = doc_text[start:end]
-    assert BASE_INSTRUCTIONS == expected
+    assert expected == BASE_INSTRUCTIONS
 
 
 def test_build_instructions_includes_runtime_context() -> None:

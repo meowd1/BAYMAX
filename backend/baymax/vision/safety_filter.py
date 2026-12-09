@@ -1,4 +1,9 @@
-"""Binding safety filter for all vision, guardian, and location text before reaching the voice agent."""
+"""Binding safety filter for all vision, guardian, and location text before reaching the voice agent.
+
+Why this exists: LLM outputs (vision or voice) can occasionally paraphrase unsafe navigation
+claims ("path is clear", "safe to cross"). Every outbound summary and alert runs through
+this deterministic regex filter plus domain disclaimers before the voice session speaks it.
+"""
 
 from __future__ import annotations
 
@@ -130,10 +135,7 @@ def sanitize_location_text(
         return base, True
 
     if append_gps_caveat and GPS_APPROX_CAVEAT.lower() not in cleaned.lower():
-        if cleaned:
-            cleaned = f"{cleaned.rstrip('. ')}. {GPS_APPROX_CAVEAT}"
-        else:
-            cleaned = GPS_APPROX_CAVEAT
+        cleaned = f"{cleaned.rstrip('. ')}. {GPS_APPROX_CAVEAT}" if cleaned else GPS_APPROX_CAVEAT
     return cleaned, False
 
 

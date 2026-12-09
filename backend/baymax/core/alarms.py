@@ -66,10 +66,12 @@ def parse_alarm_time(
         if ampm:
             if not (1 <= hour <= 12):
                 raise ValueError("Invalid 12-hour time.")
-            if ampm == "am":
-                hour = 0 if hour == 12 else hour
-            else:
-                hour = 12 if hour == 12 else hour + 12
+            is_midnight_or_noon = hour == 12
+            hour = (
+                (0 if is_midnight_or_noon else hour)
+                if ampm == "am"
+                else (12 if is_midnight_or_noon else hour + 12)
+            )
         if not (0 <= hour <= 23 and 0 <= minute <= 59):
             raise ValueError("Hour must be 0-23 and minute 0-59.")
         return f"{hour:02d}:{minute:02d}", None

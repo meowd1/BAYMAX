@@ -128,6 +128,56 @@ async def set_guide_mode(body: GuideRequest, request: Request) -> dict[str, bool
     return {"active": active}
 
 
+async def _accept_vision_ws(websocket: WebSocket, room: str, token: str) -> bool:
+    """Validate origin, rate limit, and phone vision token before accepting the WebSocket."""
+    cfg = get_settings()
+    if not is_allowed_origin(websocket.headers.get("origin"), cfg):
+        await websocket.close(code=4403, reason="Origin not allowed")
+        return False
+    if not _enforce_ws_security(websocket, "ws_vision"):
+        await websocket.close(code=4429, reason="Too many WebSocket connections")
+        return False
+    if not verify_vision_token(cfg, token, expected_room=room, expected_role="phone"):
+        await websocket.close(code=4401, reason="Invalid vision token")
+        return False
+    await websocket.accept()
+    return True
+
+
+async def _handle_vision_bytes(
+    websocket: WebSocket,
+    *,
+    vision: VisionService,
+    hub: VisionHub,
+    room: str,
+    data: bytes,
+) -> bool:
+    """Ingest a binary JPEG frame within MAX_WS_FRAME_BYTES; return False if socket should stop."""
+    if len(data) > MAX_WS_FRAME_BYTES:
+        await websocket.close(code=1009, reason="Frame exceeds size limit")
+        return False
+    if data:
+        vision.ingest_frame(room, data)
+        await hub.broadcast_judge(room)
+    return True
+
+
+def _handle_vision_text(vision: VisionService, room: str, raw_text: str) -> None:
+    """Parse bounded WS text control payloads (e.g., hello mode/facing updates)."""
+    if len(raw_text) > MAX_WS_TEXT_BYTES:
+        return
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return
+    if payload.get("type") == "hello":
+        vision.set_client_hello(
+            room,
+            mode=str(payload.get("mode", "wearable")),
+            facing=str(payload.get("facing", "rear")),
+        )
+
+
 @router.websocket("/ws/vision")
 async def ws_vision_ingest(
     websocket: WebSocket,
@@ -135,47 +185,24 @@ async def ws_vision_ingest(
     token: str = Query(...),
 ) -> None:
     """Phone -> backend JPEG frame stream + hello control messages (RAM only)."""
-    cfg = get_settings()
-    if not is_allowed_origin(websocket.headers.get("origin"), cfg):
-        await websocket.close(code=4403, reason="Origin not allowed")
-        return
-    if not _enforce_ws_security(websocket, "ws_vision"):
-        await websocket.close(code=4429, reason="Too many WebSocket connections")
-        return
-    if not verify_vision_token(cfg, token, expected_room=room, expected_role="phone"):
-        await websocket.close(code=4401, reason="Invalid vision token")
+    if not await _accept_vision_ws(websocket, room, token):
         return
 
     vision: VisionService = websocket.app.state.vision
     hub: VisionHub = websocket.app.state.vision_hub
-    await websocket.accept()
     try:
         while True:
             msg = await websocket.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
             if msg.get("bytes") is not None:
-                data = msg["bytes"]
-                if len(data) > MAX_WS_FRAME_BYTES:
-                    await websocket.close(code=1009, reason="Frame exceeds size limit")
+                ok = await _handle_vision_bytes(
+                    websocket, vision=vision, hub=hub, room=room, data=msg["bytes"]
+                )
+                if not ok:
                     break
-                if data:
-                    vision.ingest_frame(room, data)
-                    await hub.broadcast_judge(room)
             elif msg.get("text") is not None:
-                raw_text = msg["text"]
-                if len(raw_text) > MAX_WS_TEXT_BYTES:
-                    continue
-                try:
-                    payload = json.loads(raw_text)
-                except json.JSONDecodeError:
-                    continue
-                if payload.get("type") == "hello":
-                    vision.set_client_hello(
-                        room,
-                        mode=str(payload.get("mode", "wearable")),
-                        facing=str(payload.get("facing", "rear")),
-                    )
+                _handle_vision_text(vision, room, msg["text"])
     except WebSocketDisconnect:
         pass
     except Exception:

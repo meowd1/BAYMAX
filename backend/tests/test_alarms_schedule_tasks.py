@@ -80,7 +80,7 @@ def test_alarm_next_occurrence_repeats_and_snooze_cap(tmp_path: Path) -> None:
     assert snoozed["status"] == "snoozed"
 
     # Ring again -> simulate 3 auto-snoozes then auto-dismiss/reschedule to next day
-    for step in range(4):
+    for _step in range(4):
         t_pop = datetime.fromisoformat(snoozed["snooze_until"]).astimezone(UTC) + timedelta(
             seconds=1
         )

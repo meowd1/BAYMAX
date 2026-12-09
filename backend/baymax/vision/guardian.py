@@ -1,4 +1,9 @@
-"""Per-room GuardianLoop and WebSocket hub for /ws/agent and /ws/judge."""
+"""Per-room GuardianLoop and WebSocket hub for /ws/agent and /ws/judge.
+
+Why this exists: Decouples high-frequency hazard monitoring from LiveKit's audio loop so
+urgent "stop" obstacles can interrupt the agent preemptively while deduping chatter and
+enforcing stop-and-wait behavior whenever the camera frame is degraded or stale.
+"""
 
 from __future__ import annotations
 
@@ -181,6 +186,48 @@ class GuardianManager:
         for room in list(self._tasks.keys()):
             await self.stop(room)
 
+    def _should_suppress_alert(
+        self, room: str, urgency: str, alert_key: str, current: float
+    ) -> bool:
+        cooldown_s = self._settings.guide_alert_cooldown_ms / 1000.0
+        last_ts = self._last_alert_ts.get(room, 0.0)
+        last_key = self._last_alert_key.get(room)
+        if urgency == "stop":
+            # Even for stop, dedupe identical consecutive frames within 1.2s
+            return last_key == alert_key and (current - last_ts) < 1.2
+        if (current - last_ts) < cooldown_s:
+            return True
+        return last_key == alert_key and (current - last_ts) < (cooldown_s * 2)
+
+    @staticmethod
+    def _build_priority_alert(
+        hazards: HazardsResult, captured_at: float
+    ) -> tuple[str, str, dict[str, Any]]:
+        urgency_rank = {"stop": 0, "caution": 1, "info": 2}
+        top = min(
+            hazards.items,
+            key=lambda it: (urgency_rank.get(it.urgency, 3), it.distance_steps_approx),
+        )
+        # Enforce "stop" for obstacles within ~2 steps
+        urgency = "stop" if top.distance_steps_approx <= 2.0 else top.urgency
+        raw_text = (
+            f"{urgency.upper()}: {top.label} at {top.clock_position} o'clock, "
+            f"about {top.distance_steps_approx:.1f} steps."
+        )
+        fallback = f"Obstacle at {top.clock_position} o'clock, about {top.distance_steps_approx:.1f} steps."
+        safe_text, _ = sanitize_vision_text(raw_text, neutral_fallback=fallback)
+        alert_key = f"{urgency}:{top.label.lower()}:{top.clock_position}"
+        alert = {
+            "type": "guide.alert",
+            "urgency": urgency,
+            "text": safe_text,
+            "clock": top.clock_position,
+            "steps": round(float(top.distance_steps_approx), 1),
+            "scene_quality": hazards.scene_quality,
+            "captured_at": captured_at,
+        }
+        return urgency, alert_key, alert
+
     async def step_once(self, room: str, *, now: float | None = None) -> dict[str, Any] | None:
         """Execute a single GuardianLoop evaluation tick (exposed for deterministic unit testing)."""
         current = now if now is not None else time.time()
@@ -200,10 +247,7 @@ class GuardianManager:
 
         try:
             analysis = await self._vision.analyze(
-                room,
-                "hazards",
-                now=current,
-                bypass_min_interval=False,
+                room, "hazards", now=current, bypass_min_interval=False
             )
         except VisionNoFrameError:
             return await self._emit_degraded(
@@ -212,11 +256,7 @@ class GuardianManager:
         except VisionQuotaError as exc:
             st.guide_degraded = True
             st.guide_reason = "quota_exhausted"
-            quota_msg = {
-                "type": "vision.quota",
-                "message": exc.message,
-                "captured_at": current,
-            }
+            quota_msg = {"type": "vision.quota", "message": exc.message, "captured_at": current}
             await self._hub.broadcast_agent(room, quota_msg)
             await self._hub.broadcast_judge(room)
             await self.stop(room)
@@ -224,7 +264,6 @@ class GuardianManager:
 
         self._last_seen_hash[room] = frame.frame_hash
         hazards = HazardsResult.model_validate(analysis["result"])
-
         if hazards.scene_quality != "ok":
             return await self._emit_degraded(
                 room,
@@ -233,63 +272,20 @@ class GuardianManager:
                 captured_at=frame.captured_at,
             )
 
-        # View recovered from degraded state
         st.guide_degraded = False
         st.guide_reason = None
-
         if not hazards.items:
             await self._hub.broadcast_judge(room)
             return None
 
-        # Pick highest priority hazard: stop > caution > info, then closest steps
-        urgency_rank = {"stop": 0, "caution": 1, "info": 2}
-        top = min(
-            hazards.items,
-            key=lambda it: (urgency_rank.get(it.urgency, 3), it.distance_steps_approx),
-        )
+        urgency, alert_key, alert = self._build_priority_alert(hazards, frame.captured_at)
+        if self._should_suppress_alert(room, urgency, alert_key, current):
+            await self._hub.broadcast_judge(room)
+            return None
 
-        # Enforce "stop" for obstacles within ~2 steps
-        urgency = "stop" if top.distance_steps_approx <= 2.0 else top.urgency
-        raw_text = (
-            f"{urgency.upper()}: {top.label} at {top.clock_position} o'clock, "
-            f"about {top.distance_steps_approx:.1f} steps."
-        )
-        safe_text, _ = sanitize_vision_text(
-            raw_text,
-            neutral_fallback=f"Obstacle at {top.clock_position} o'clock, about {top.distance_steps_approx:.1f} steps.",
-        )
-
-        alert_key = f"{urgency}:{top.label.lower()}:{top.clock_position}"
-        cooldown_s = self._settings.guide_alert_cooldown_ms / 1000.0
-        last_ts = self._last_alert_ts.get(room, 0.0)
-        last_key = self._last_alert_key.get(room)
-
-        if urgency != "stop":
-            if (current - last_ts) < cooldown_s:
-                await self._hub.broadcast_judge(room)
-                return None
-            if last_key == alert_key and (current - last_ts) < (cooldown_s * 2):
-                await self._hub.broadcast_judge(room)
-                return None
-        else:
-            # Even for stop, dedupe identical consecutive frames within 1.2s
-            if last_key == alert_key and (current - last_ts) < 1.2:
-                await self._hub.broadcast_judge(room)
-                return None
-
-        alert = {
-            "type": "guide.alert",
-            "urgency": urgency,
-            "text": safe_text,
-            "clock": top.clock_position,
-            "steps": round(float(top.distance_steps_approx), 1),
-            "scene_quality": hazards.scene_quality,
-            "captured_at": frame.captured_at,
-        }
         self._last_alert_key[room] = alert_key
         self._last_alert_ts[room] = current
         st.alerts.append(alert)
-
         if urgency == "stop":
             append_event(
                 self._settings.resolved_db_path,
@@ -298,8 +294,8 @@ class GuardianManager:
                 event_type="guide.alert",
                 data={
                     "urgency": urgency,
-                    "text": safe_text,
-                    "clock": top.clock_position,
+                    "text": alert["text"],
+                    "clock": alert["clock"],
                     "steps": alert["steps"],
                 },
             )

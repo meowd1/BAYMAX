@@ -316,77 +316,82 @@ def test_guardian_missing_frame_and_quota_alert(monkeypatch, tmp_path) -> None:
     assert svc.get_room("bx-GRD").last_analysis is not None
 
 
+class _FakeMediaResp:
+    def __init__(self, status: int, payload: dict[str, Any]) -> None:
+        self.status = status
+        self._payload = payload
+
+    async def json(self) -> dict[str, Any]:
+        return self._payload
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
+class _FakeMediaSession:
+    calls: dict[str, int] = {"weather": 0, "yt": 0}
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        pass
+
+    def get(
+        self, url: str, params: dict[str, Any] | None = None, **_kwargs: object
+    ) -> _FakeMediaResp:
+        if "open-meteo" in url:
+            type(self).calls["weather"] += 1
+            return _FakeMediaResp(
+                200,
+                {
+                    "current": {
+                        "temperature_2m": 34.2,
+                        "apparent_temperature": 37.0,
+                        "uv_index": 8.0,
+                    },
+                    "hourly": {"precipitation_probability": [10, 40, 20]},
+                },
+            )
+        if "youtube/v3/search" in url:
+            type(self).calls["yt"] += 1
+            assert params is not None
+            assert params["videoEmbeddable"] == "true"
+            assert params["safeSearch"] == "moderate"
+            return _FakeMediaResp(
+                200,
+                {
+                    "items": [
+                        {
+                            "id": {"videoId": "vid123"},
+                            "snippet": {"title": "Calm Rain", "channelTitle": "Nature"},
+                        }
+                    ]
+                },
+            )
+        if "youtube/v3/videos" in url:
+            return _FakeMediaResp(
+                200,
+                {"items": [{"id": "vid123", "contentDetails": {"duration": "PT5M09S"}}]},
+            )
+        return _FakeMediaResp(404, {})
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
 def test_weather_and_youtube_clients_with_fake_http(monkeypatch) -> None:
     calls = {"weather": 0, "yt": 0}
-
-    class _FakeResp:
-        def __init__(self, status: int, payload: dict[str, Any]) -> None:
-            self.status = status
-            self._payload = payload
-
-        async def json(self) -> dict[str, Any]:
-            return self._payload
-
-        async def __aenter__(self) -> Self:
-            return self
-
-        async def __aexit__(self, *_args: object) -> None:
-            return None
-
-    class _FakeSession:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def get(
-            self, url: str, params: dict[str, Any] | None = None, **_kwargs: object
-        ) -> _FakeResp:
-            if "open-meteo" in url:
-                calls["weather"] += 1
-                return _FakeResp(
-                    200,
-                    {
-                        "current": {
-                            "temperature_2m": 34.2,
-                            "apparent_temperature": 37.0,
-                            "uv_index": 8.0,
-                        },
-                        "hourly": {"precipitation_probability": [10, 40, 20]},
-                    },
-                )
-            if "youtube/v3/search" in url:
-                calls["yt"] += 1
-                assert params is not None
-                assert params["videoEmbeddable"] == "true"
-                assert params["safeSearch"] == "moderate"
-                return _FakeResp(
-                    200,
-                    {
-                        "items": [
-                            {
-                                "id": {"videoId": "vid123"},
-                                "snippet": {"title": "Calm Rain", "channelTitle": "Nature"},
-                            }
-                        ]
-                    },
-                )
-            if "youtube/v3/videos" in url:
-                return _FakeResp(
-                    200,
-                    {"items": [{"id": "vid123", "contentDetails": {"duration": "PT5M09S"}}]},
-                )
-            return _FakeResp(404, {})
-
-        async def __aenter__(self) -> Self:
-            return self
-
-        async def __aexit__(self, *_args: object) -> None:
-            return None
+    _FakeMediaSession.calls = calls
 
     import baymax.location.weather as weather_mod
     import baymax.web.youtube as yt_mod
 
-    monkeypatch.setattr(weather_mod.aiohttp, "ClientSession", _FakeSession)
-    monkeypatch.setattr(yt_mod.aiohttp, "ClientSession", _FakeSession)
+    monkeypatch.setattr(weather_mod.aiohttp, "ClientSession", _FakeMediaSession)
+    monkeypatch.setattr(yt_mod.aiohttp, "ClientSession", _FakeMediaSession)
 
     cfg = Settings(youtube_api_key="yt-test-key")
     w_client = WeatherClient(cfg)

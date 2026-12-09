@@ -1,4 +1,8 @@
-"""Privacy-first, RAM-only location service (never writes coordinates to disk or logs)."""
+"""Privacy-first, RAM-only location service (never writes coordinates to disk or logs).
+
+Why this exists: Raw coordinates remain solely in RAM per room with automatic expiry,
+while outbound tool results return only coarse place names, distances, and safety caveats.
+"""
 
 from __future__ import annotations
 
@@ -265,81 +269,45 @@ class LocationService:
             "used_heading": heading is not None,
         }
 
-    async def suggest_for_here(
-        self,
-        room: str,
+    @staticmethod
+    def _build_weather_suggestion(weather: WeatherSnapshot | None, local_hour: int) -> str | None:
+        if weather is None:
+            return None
+        temp = round(weather.temperature_c)
+        if (
+            weather.precipitation_probability_pct is not None
+            and weather.precipitation_probability_pct >= 50
+        ):
+            return (
+                f"There is about a {weather.precipitation_probability_pct}% chance of rain soon, "
+                "so please take extra care on slick or wet surfaces."
+            )
+        if weather.temperature_c >= 31.0 or weather.apparent_temperature_c >= 33.0:
+            return (
+                f"It is warm outside at about {temp}°C; "
+                "would you like me to remind you to drink water every hour?"
+            )
+        if weather.uv_index is not None and weather.uv_index >= 6.0 and 9 <= local_hour <= 16:
+            return (
+                f"UV index is high right now at {weather.uv_index:.0f}, "
+                "so shade or sun protection may help if you go out."
+            )
+        return None
+
+    @staticmethod
+    def _compose_suggestions(
         *,
-        guiding_active: bool = False,
-        alert_active: bool = False,
-        water_total_ml: int = 0,
-        water_goal_ml: int = 2000,
-        pending_reminders_count: int = 0,
-        memories: list[str] | None = None,
-        proactive: bool = False,
-        now: float | None = None,
-    ) -> dict[str, Any]:
-        if guiding_active or alert_active:
-            return {
-                "suggestions": [],
-                "suppressed_reason": "guide_or_alert_active",
-                "summary": "",
-            }
-
-        current = now if now is not None else time.time()
-        st = self._get_room(room)
-        if proactive:
-            flags = get_profile_flags(self._settings.resolved_db_path)
-            if not flags["proactive_suggestions"]:
-                return {
-                    "suggestions": [],
-                    "suppressed_reason": "not_opted_in",
-                    "summary": "",
-                }
-            cooldown_s = self._settings.suggestion_cooldown_min * 60.0
-            if (current - st.last_proactive_suggestion_ts) < cooldown_s:
-                return {
-                    "suggestions": [],
-                    "suppressed_reason": "cooldown",
-                    "summary": "",
-                }
-
-        fix, err = self.get_valid_fix(room, now=current)
-        if fix is None:
-            if err == "location_disabled":
-                return {"error": "location_disabled", "needs_consent": True}
-            return {
-                "suggestions": [],
-                "summary": f"Location is currently approximate or unavailable ({err}). {GPS_APPROX_CAVEAT}",
-            }
-
-        weather: WeatherSnapshot | None = None
-        try:
-            weather = await self._weather.get_weather(fix.lat, fix.lon)
-        except WeatherProviderError:
-            weather = None
-
+        weather: WeatherSnapshot | None,
+        local_hour: int,
+        water_total_ml: int,
+        water_goal_ml: int,
+        pending_reminders_count: int,
+        memories: list[str] | None,
+    ) -> list[str]:
         suggestions: list[str] = []
-        tz = ZoneInfo(self._settings.baymax_tz)
-        local_hour = datetime.now(tz).hour
-
-        if weather is not None:
-            temp = round(weather.temperature_c)
-            if (
-                weather.precipitation_probability_pct is not None
-                and weather.precipitation_probability_pct >= 50
-            ):
-                suggestions.append(
-                    f"There is about a {weather.precipitation_probability_pct}% chance of rain soon, "
-                    "so please take extra care on slick or wet surfaces."
-                )
-            elif weather.temperature_c >= 31.0 or weather.apparent_temperature_c >= 33.0:
-                suggestions.append(
-                    f"It is warm outside at about {temp}°C; would you like me to remind you to drink water every hour?"
-                )
-            elif weather.uv_index is not None and weather.uv_index >= 6.0 and 9 <= local_hour <= 16:
-                suggestions.append(
-                    f"UV index is high right now at {weather.uv_index:.0f}, so shade or sun protection may help if you go out."
-                )
+        weather_line = LocationService._build_weather_suggestion(weather, local_hour)
+        if weather_line:
+            suggestions.append(weather_line)
 
         if water_total_ml < water_goal_ml // 2 and local_hour >= 13 and len(suggestions) < 2:
             suggestions.append(
@@ -365,23 +333,81 @@ class LocationService:
             and any("water" in m.lower() or "walk" in m.lower() for m in memories)
         ):
             suggestions.append("I can also check nearby water or shaded stops if you would like.")
+        return suggestions[:2]
 
-        suggestions = suggestions[:2]
+    def _check_proactive_gate(self, room: str, st: Any, current: float) -> dict[str, Any] | None:
+        flags = get_profile_flags(self._settings.resolved_db_path)
+        if not flags["proactive_suggestions"]:
+            return {"suggestions": [], "suppressed_reason": "not_opted_in", "summary": ""}
+        cooldown_s = self._settings.suggestion_cooldown_min * 60.0
+        if (current - st.last_proactive_suggestion_ts) < cooldown_s:
+            return {"suggestions": [], "suppressed_reason": "cooldown", "summary": ""}
+        return None
+
+    async def suggest_for_here(
+        self,
+        room: str,
+        *,
+        guiding_active: bool = False,
+        alert_active: bool = False,
+        water_total_ml: int = 0,
+        water_goal_ml: int = 2000,
+        pending_reminders_count: int = 0,
+        memories: list[str] | None = None,
+        proactive: bool = False,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Combine live weather, care state, and memories into <=2 contextual suggestions."""
+        if guiding_active or alert_active:
+            return {
+                "suggestions": [],
+                "suppressed_reason": "guide_or_alert_active",
+                "summary": "",
+            }
+
+        current = now if now is not None else time.time()
+        st = self._get_room(room)
+        if proactive:
+            blocked = self._check_proactive_gate(room, st, current)
+            if blocked is not None:
+                return blocked
+
+        fix, err = self.get_valid_fix(room, now=current)
+        if fix is None:
+            if err == "location_disabled":
+                return {"error": "location_disabled", "needs_consent": True}
+            return {
+                "suggestions": [],
+                "summary": f"Location is currently approximate or unavailable ({err}). {GPS_APPROX_CAVEAT}",
+            }
+
+        weather: WeatherSnapshot | None = None
+        try:
+            weather = await self._weather.get_weather(fix.lat, fix.lon)
+        except WeatherProviderError:
+            weather = None
+
+        local_hour = datetime.now(ZoneInfo(self._settings.baymax_tz)).hour
+        suggestions = self._compose_suggestions(
+            weather=weather,
+            local_hour=local_hour,
+            water_total_ml=water_total_ml,
+            water_goal_ml=water_goal_ml,
+            pending_reminders_count=pending_reminders_count,
+            memories=memories,
+        )
         if proactive:
             st.last_proactive_suggestion_ts = current
 
         safe_text, _ = sanitize_location_text(" ".join(suggestions), append_gps_caveat=False)
-        return {
-            "suggestions": suggestions,
-            "weather": (
-                {
-                    "temperature_c": weather.temperature_c,
-                    "apparent_temperature_c": weather.apparent_temperature_c,
-                    "uv_index": weather.uv_index,
-                    "precipitation_probability_pct": weather.precipitation_probability_pct,
-                }
-                if weather
-                else None
-            ),
-            "summary": safe_text,
-        }
+        weather_dict = (
+            {
+                "temperature_c": weather.temperature_c,
+                "apparent_temperature_c": weather.apparent_temperature_c,
+                "uv_index": weather.uv_index,
+                "precipitation_probability_pct": weather.precipitation_probability_pct,
+            }
+            if weather
+            else None
+        )
+        return {"suggestions": suggestions, "weather": weather_dict, "summary": safe_text}

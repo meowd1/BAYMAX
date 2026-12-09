@@ -1,4 +1,8 @@
-"""Strict allowlisted HTTPS URL builder for voice-initiated site opens (prompt-injection safe)."""
+"""Strict allowlisted HTTPS URL builder for voice-initiated site opens (prompt-injection safe).
+
+Why this exists: Untrusted text read from camera frames or external pages must never turn into
+openable URLs or navigate to javascript:/data:/file:/IP/shortener targets.
+"""
 
 from __future__ import annotations
 

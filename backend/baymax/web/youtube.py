@@ -61,7 +61,59 @@ class YouTubeClient:
         self._api_key = settings.youtube_api_key
         self._cache: dict[str, tuple[float, list[YouTubeCandidate]]] = {}
 
+    async def _fetch_search_payload(self, query: str, max_results: int) -> dict[str, Any]:
+        params = {
+            "part": "snippet",
+            "q": query,
+            "type": "video",
+            "videoEmbeddable": "true",
+            "safeSearch": "moderate",
+            "maxResults": str(max(1, min(3, max_results))),
+            "key": self._api_key,
+        }
+        timeout = aiohttp.ClientTimeout(total=10)
+        conn = aiohttp.TCPConnector(family=socket.AF_INET)
+        try:
+            async with (
+                aiohttp.ClientSession(connector=conn) as http,
+                http.get(self.SEARCH_URL, params=params, timeout=timeout) as resp,
+            ):
+                if resp.status in (403, 429):
+                    raise YouTubeSearchError(
+                        "YouTube search quota is temporarily exhausted. I can open YouTube search in your browser instead."
+                    )
+                if resp.status >= 400:
+                    raise YouTubeSearchError(f"YouTube search failed (HTTP {resp.status}).")
+                payload: dict[str, Any] = await resp.json()
+                return payload
+        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            raise YouTubeSearchError(f"Could not reach YouTube search right now: {exc}") from exc
+
+    async def _fetch_durations(self, video_ids: list[str]) -> dict[str, str]:
+        durations: dict[str, str] = {}
+        if not video_ids:
+            return durations
+        params = {"part": "contentDetails", "id": ",".join(video_ids), "key": self._api_key}
+        timeout = aiohttp.ClientTimeout(total=10)
+        try:
+            conn = aiohttp.TCPConnector(family=socket.AF_INET)
+            async with (
+                aiohttp.ClientSession(connector=conn) as http,
+                http.get(self.VIDEOS_URL, params=params, timeout=timeout) as vresp,
+            ):
+                if vresp.status >= 400:
+                    return durations
+                vdata: dict[str, Any] = await vresp.json()
+                for vitem in vdata.get("items") or []:
+                    vid = str(vitem.get("id") or "")
+                    dur_iso = str((vitem.get("contentDetails") or {}).get("duration") or "")
+                    durations[vid] = format_iso8601_duration(dur_iso)
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            pass
+        return durations
+
     async def search_videos(self, query: str, *, max_results: int = 3) -> list[YouTubeCandidate]:
+        """Search embeddable safeSearch YouTube candidates with 10-minute result caching."""
         clean = (query or "").strip()
         if not clean:
             raise ValueError("Video search query cannot be empty.")
@@ -76,36 +128,10 @@ class YouTubeClient:
         if cached and (now - cached[0]) < self.CACHE_TTL_S:
             return cached[1]
 
-        params = {
-            "part": "snippet",
-            "q": clean,
-            "type": "video",
-            "videoEmbeddable": "true",
-            "safeSearch": "moderate",
-            "maxResults": str(max(1, min(3, max_results))),
-            "key": self._api_key,
-        }
-        timeout = aiohttp.ClientTimeout(total=10)
-        conn = aiohttp.TCPConnector(family=socket.AF_INET)
-        try:
-            async with (
-                aiohttp.ClientSession(connector=conn) as http,
-                http.get(self.SEARCH_URL, params=params, timeout=timeout) as resp,
-            ):
-                if resp.status == 403 or resp.status == 429:
-                    raise YouTubeSearchError(
-                        "YouTube search quota is temporarily exhausted. I can open YouTube search in your browser instead."
-                    )
-                if resp.status >= 400:
-                    raise YouTubeSearchError(f"YouTube search failed (HTTP {resp.status}).")
-                payload: dict[str, Any] = await resp.json()
-        except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
-            raise YouTubeSearchError(f"Could not reach YouTube search right now: {exc}") from exc
-
-        items = payload.get("items") or []
+        payload = await self._fetch_search_payload(clean, max_results)
         video_ids: list[str] = []
         meta_by_id: dict[str, tuple[str, str]] = {}
-        for item in items:
+        for item in payload.get("items") or []:
             vid = str((item.get("id") or {}).get("videoId") or "").strip()
             snippet = item.get("snippet") or {}
             title = str(snippet.get("title") or "").strip()
@@ -114,28 +140,7 @@ class YouTubeClient:
                 video_ids.append(vid)
                 meta_by_id[vid] = (title, channel)
 
-        durations: dict[str, str] = {}
-        if video_ids:
-            try:
-                v_params = {
-                    "part": "contentDetails",
-                    "id": ",".join(video_ids),
-                    "key": self._api_key,
-                }
-                v_conn = aiohttp.TCPConnector(family=socket.AF_INET)
-                async with (
-                    aiohttp.ClientSession(connector=v_conn) as http,
-                    http.get(self.VIDEOS_URL, params=v_params, timeout=timeout) as vresp,
-                ):
-                    if vresp.status < 400:
-                        vdata: dict[str, Any] = await vresp.json()
-                        for vitem in vdata.get("items") or []:
-                            vid = str(vitem.get("id") or "")
-                            dur_iso = str((vitem.get("contentDetails") or {}).get("duration") or "")
-                            durations[vid] = format_iso8601_duration(dur_iso)
-            except (aiohttp.ClientError, TimeoutError, ValueError):
-                pass
-
+        durations = await self._fetch_durations(video_ids)
         results = [
             YouTubeCandidate(
                 id=vid,

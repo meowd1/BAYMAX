@@ -25,6 +25,13 @@ packages = ["baymax"]
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "C90", "N"]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true
@@ -32,6 +39,13 @@ check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
+
+[[tool.mypy.overrides]]
+module = ["baymax.core.*", "baymax.api.*", "baymax.vision.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_return_any = true
+strict_equality = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

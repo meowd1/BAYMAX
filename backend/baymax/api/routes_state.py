@@ -5,12 +5,9 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from baymax.api.rate_limit import SlidingWindowRateLimiter, client_key_from_headers
-
-logger = logging.getLogger("baymax.routes_state")
-
 from baymax.api.tokens import (
     PairingStore,
     ensure_agent_dispatched,
@@ -30,12 +27,15 @@ from baymax.core.summary import get_daily_summary
 from baymax.core.tasks import list_tasks
 from baymax.core.water import get_water_status
 
+logger = logging.getLogger("baymax.routes_state")
 router = APIRouter(prefix="/api")
 
 
 class TokenRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     room: str | None = Field(default=None, max_length=64)
-    pairCode: str | None = Field(default=None, max_length=16)
+    pair_code: str | None = Field(default=None, alias="pairCode", max_length=16)
     role: str = Field(default="phone", max_length=16)
 
 
@@ -99,7 +99,7 @@ async def create_token(body: TokenRequest, request: Request) -> dict[str, str]:
     paired_room = False
 
     if room and pairings.exists(room):
-        if not body.pairCode or not pairings.consume(room, body.pairCode):
+        if not body.pair_code or not pairings.consume(room, body.pair_code):
             raise HTTPException(status_code=401, detail="Invalid or expired pairing code.")
         paired_room = True
     elif not room:

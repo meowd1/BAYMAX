@@ -1,4 +1,8 @@
-"""LiveKit JWT minting (audio+data only), pairing codes, and vision WS tokens."""
+"""LiveKit JWT minting (audio+data only), pairing codes, and vision WS tokens.
+
+Why this exists: Enforces audio-only LiveKit grants (`can_publish_sources=["microphone"]`),
+single-use expiring pairing codes, and read-only judge tokens on every session.
+"""
 
 from __future__ import annotations
 

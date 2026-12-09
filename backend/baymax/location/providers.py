@@ -161,28 +161,9 @@ class OsmLocationProvider:
         self._rev_cache[key] = (time.monotonic(), result)
         return result
 
-    async def search_nearby(
-        self, lat: float, lon: float, category: str, radius_m: int
-    ) -> list[NearbyPlace]:
-        norm_cat = category.lower().strip()
-        tags = _OSM_CATEGORY_FILTERS.get(norm_cat)
-        if not tags:
-            raise ValueError(f"Unsupported category: {category}")
-
-        key = (norm_cat, round(lat, 3), round(lon, 3), radius_m)
-        now = time.monotonic()
-        cached = self._nearby_cache.get(key)
-        if cached and (now - cached[0]) < self.CACHE_TTL_S:
-            return cached[1]
-
-        clauses: list[str] = [
-            f'nwr["{k}"="{v}"](around:{radius_m},{lat:.5f},{lon:.5f});' for k, v in tags
-        ]
-        ql = f"[out:json][timeout:10];(\n{''.join(clauses)}\n);\nout center tags;"
-
+    async def _query_overpass(self, ql: str) -> dict[str, Any]:
         headers = {"User-Agent": self._user_agent, "Accept": "application/json"}
         timeout = aiohttp.ClientTimeout(total=10)
-        data: dict[str, Any] | None = None
         last_exc: Exception | None = None
         async with self._overpass_sem:
             for endpoint in self.OVERPASS_URLS:
@@ -199,45 +180,61 @@ class OsmLocationProvider:
                             continue
                         payload: Any = await resp.json(content_type=None)
                         if isinstance(payload, dict) and "elements" in payload:
-                            data = payload
-                            break
+                            return payload
                         last_exc = LocationProviderError("Overpass returned unexpected payload")
                 except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
                     last_exc = exc
-                    continue
-        if data is None:
-            raise LocationProviderError(f"Overpass lookup failed: {last_exc}") from last_exc
+        raise LocationProviderError(f"Overpass lookup failed: {last_exc}") from last_exc
 
+    @staticmethod
+    def _parse_overpass_elements(
+        data: dict[str, Any], *, lat: float, lon: float, norm_cat: str
+    ) -> list[NearbyPlace]:
         places: list[NearbyPlace] = []
         seen_names: set[str] = set()
         for el in data.get("elements") or []:
             el_tags = el.get("tags") or {}
-            name = str(el_tags.get("name") or "").strip()
-            if not name:
-                name = norm_cat.capitalize()
+            name = str(el_tags.get("name") or "").strip() or norm_cat.capitalize()
             center = el.get("center") or {}
             plat = el.get("lat") if el.get("lat") is not None else center.get("lat")
             plon = el.get("lon") if el.get("lon") is not None else center.get("lon")
             if plat is None or plon is None:
                 continue
-
             dedupe_key = f"{name.lower()}:{round(float(plat), 4)}:{round(float(plon), 4)}"
             if dedupe_key in seen_names:
                 continue
             seen_names.add(dedupe_key)
-
-            dist = haversine_m(lat, lon, float(plat), float(plon))
-            brg = bearing_deg(lat, lon, float(plat), float(plon))
             hours = el_tags.get("opening_hours")
             places.append(
                 NearbyPlace(
                     name=name,
                     category=norm_cat,
-                    distance_m=dist,
-                    bearing_deg=brg,
+                    distance_m=haversine_m(lat, lon, float(plat), float(plon)),
+                    bearing_deg=bearing_deg(lat, lon, float(plat), float(plon)),
                     opening_hours=str(hours) if hours else None,
                 )
             )
+        return places
+
+    async def search_nearby(
+        self, lat: float, lon: float, category: str, radius_m: int
+    ) -> list[NearbyPlace]:
+        """Query OpenStreetMap Overpass for nearby POIs with 5-minute caching."""
+        norm_cat = category.lower().strip()
+        tags = _OSM_CATEGORY_FILTERS.get(norm_cat)
+        if not tags:
+            raise ValueError(f"Unsupported category: {category}")
+
+        key = (norm_cat, round(lat, 3), round(lon, 3), radius_m)
+        now = time.monotonic()
+        cached = self._nearby_cache.get(key)
+        if cached and (now - cached[0]) < self.CACHE_TTL_S:
+            return cached[1]
+
+        clauses = [f'nwr["{k}"="{v}"](around:{radius_m},{lat:.5f},{lon:.5f});' for k, v in tags]
+        ql = f"[out:json][timeout:10];(\n{''.join(clauses)}\n);\nout center tags;"
+        data = await self._query_overpass(ql)
+        places = self._parse_overpass_elements(data, lat=lat, lon=lon, norm_cat=norm_cat)
 
         places.sort(key=lambda p: p.distance_m)
         self._nearby_cache[key] = (time.monotonic(), places)

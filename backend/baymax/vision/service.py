@@ -242,7 +242,50 @@ class VisionService:
         self._rpm_timestamps.append(now)
 
     @staticmethod
-    def _build_safe_summary(task: VisionTask, parsed: BaseModel) -> tuple[str, bool]:
+    def _summarize_medicine(parsed: MedicineResult) -> tuple[str, bool]:
+        if parsed.printed_name.lower() in {"", "unlabelled", "unknown", "none"}:
+            raw = (
+                "I cannot identify a tablet or capsule by appearance alone without a printed label. "
+                f"{MEDICINE_DISCLAIMER}"
+            )
+            return sanitize_vision_text(raw)
+        warnings = "; ".join(parsed.warnings_on_label[:2])
+        raw = f"This says {parsed.printed_name}. {parsed.general_purpose}"
+        if warnings:
+            raw += f" Label cautions: {warnings}."
+        raw += f" {MEDICINE_DISCLAIMER}"
+        return sanitize_vision_text(raw)
+
+    @staticmethod
+    def _summarize_hazards(parsed: HazardsResult) -> tuple[str, bool]:
+        if parsed.scene_quality != "ok":
+            return (
+                f"Camera view is {parsed.scene_quality}. Please stop and wait until the view recovers.",
+                False,
+            )
+        if not parsed.items:
+            hint = parsed.free_space_hint or "No immediate obstacles detected in the close frame."
+            return sanitize_vision_text(
+                hint,
+                neutral_fallback="No close obstacles described; keep using your cane or guide.",
+            )
+        top = min(
+            parsed.items,
+            key=lambda i: (
+                {"stop": 0, "caution": 1, "info": 2}[i.urgency],
+                i.distance_steps_approx,
+            ),
+        )
+        raw = (
+            f"{top.urgency.capitalize()}: {top.label} at {top.clock_position} o'clock, "
+            f"about {top.distance_steps_approx:.1f} steps."
+        )
+        if parsed.free_space_hint:
+            raw += f" {parsed.free_space_hint}."
+        return sanitize_vision_text(raw)
+
+    @classmethod
+    def _build_safe_summary(cls, task: VisionTask, parsed: BaseModel) -> tuple[str, bool]:
         if isinstance(parsed, DescribeResult):
             return sanitize_vision_text(parsed.summary)
         if isinstance(parsed, ReadTextResult):
@@ -254,21 +297,9 @@ class VisionService:
             return sanitize_vision_text(raw)
         if isinstance(parsed, FoodResult):
             dishes_dicts = [d.model_dump() for d in parsed.dishes]
-            summary = format_food_summary(dishes_dicts, parsed.steam_or_hot_visible)
-            return summary, False
+            return format_food_summary(dishes_dicts, parsed.steam_or_hot_visible), False
         if isinstance(parsed, MedicineResult):
-            if parsed.printed_name.lower() in {"", "unlabelled", "unknown", "none"}:
-                raw = (
-                    "I cannot identify a tablet or capsule by appearance alone without a printed label. "
-                    f"{MEDICINE_DISCLAIMER}"
-                )
-            else:
-                warnings = "; ".join(parsed.warnings_on_label[:2])
-                raw = f"This says {parsed.printed_name}. {parsed.general_purpose}"
-                if warnings:
-                    raw += f" Label cautions: {warnings}."
-                raw += f" {MEDICINE_DISCLAIMER}"
-            return sanitize_vision_text(raw)
+            return cls._summarize_medicine(parsed)
         if isinstance(parsed, CrossingSceneResult):
             summary = format_crossing_summary(
                 markings_visible=parsed.markings_visible,
@@ -278,34 +309,99 @@ class VisionService:
             )
             return summary, False
         if isinstance(parsed, HazardsResult):
-            if parsed.scene_quality != "ok":
-                return (
-                    f"Camera view is {parsed.scene_quality}. Please stop and wait until the view recovers.",
-                    False,
-                )
-            if not parsed.items:
-                hint = (
-                    parsed.free_space_hint or "No immediate obstacles detected in the close frame."
-                )
-                return sanitize_vision_text(
-                    hint,
-                    neutral_fallback="No close obstacles described; keep using your cane or guide.",
-                )
-            top = min(
-                parsed.items,
-                key=lambda i: (
-                    {"stop": 0, "caution": 1, "info": 2}[i.urgency],
-                    i.distance_steps_approx,
-                ),
-            )
-            raw = (
-                f"{top.urgency.capitalize()}: {top.label} at {top.clock_position} o'clock, "
-                f"about {top.distance_steps_approx:.1f} steps."
-            )
-            if parsed.free_space_hint:
-                raw += f" {parsed.free_space_hint}."
-            return sanitize_vision_text(raw)
+            return cls._summarize_hazards(parsed)
         return sanitize_vision_text(str(parsed))
+
+    def _ordered_models(self, current: float) -> list[str]:
+        raw_fallbacks = [
+            m.strip() for m in self._settings.gemini_vision_fallback_model.split(",") if m.strip()
+        ]
+        all_models: list[str] = []
+        for m in [self._settings.gemini_vision_model, *raw_fallbacks]:
+            if m and m not in all_models:
+                all_models.append(m)
+        ready = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) <= current]
+        cooled = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) > current]
+        return ready + cooled
+
+    async def _invoke_models(
+        self,
+        *,
+        jpeg_bytes: bytes,
+        prompt_text: str,
+        schema_cls: type[BaseModel],
+        current: float,
+    ) -> Any:
+        client = self._get_client()
+        models_to_try = self._ordered_models(current)
+        last_exc: Exception | None = None
+        for idx, model_name in enumerate(models_to_try):
+            has_next = idx + 1 < len(models_to_try)
+            try:
+                response = await client.aio.models.generate_content(
+                    model=model_name,
+                    contents=[
+                        types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+                        prompt_text,
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=schema_cls,
+                        temperature=0.0,
+                    ),
+                )
+                self._model_cooldown_until.pop(model_name, None)
+                return response
+            except genai_errors.APIError as exc:
+                code = getattr(exc, "code", None)
+                if code not in (429, 503, 504):
+                    raise VisionError(
+                        "vision_api_error", f"Vision API error ({code}): {exc}"
+                    ) from exc
+                self._model_cooldown_until[model_name] = current + 120.0
+                last_exc = exc
+                if not has_next:
+                    raise VisionQuotaError("I need a short rest.") from exc
+            except Exception as exc:
+                msg = str(exc)
+                transient = any(
+                    tok in msg
+                    for tok in (
+                        "429",
+                        "503",
+                        "504",
+                        "RESOURCE_EXHAUSTED",
+                        "UNAVAILABLE",
+                        "DEADLINE",
+                    )
+                )
+                if not transient:
+                    raise VisionError("vision_error", f"Vision analysis failed: {msg}") from exc
+                self._model_cooldown_until[model_name] = current + 120.0
+                last_exc = exc
+                if not has_next:
+                    raise VisionQuotaError("I need a short rest.") from exc
+        raise VisionQuotaError("I need a short rest.") from last_exc
+
+    @staticmethod
+    def _post_process_summary(
+        norm_task: VisionTask,
+        parsed: BaseModel,
+        parsed_dict: dict[str, Any],
+    ) -> tuple[str, bool]:
+        if norm_task == "hazards" and parsed_dict.get("free_space_hint"):
+            safe_hint, hint_filtered = sanitize_vision_text(
+                str(parsed_dict["free_space_hint"]),
+                neutral_fallback="Use your cane or guide to check the path.",
+            )
+            parsed_dict["free_space_hint"] = None if hint_filtered else safe_hint
+
+        filtered_summary, was_filtered = VisionService._build_safe_summary(norm_task, parsed)
+        if norm_task == "crossing_scene" and CROSSING_LIMITATION not in filtered_summary:
+            filtered_summary = f"{filtered_summary.rstrip('. ')}. {CROSSING_LIMITATION}"
+        if norm_task == "food" and FOOD_DISCLAIMER not in filtered_summary:
+            filtered_summary = f"{filtered_summary.rstrip('. ')}. {FOOD_DISCLAIMER}"
+        return filtered_summary, was_filtered
 
     async def analyze(
         self,
@@ -328,107 +424,34 @@ class VisionService:
 
         st = self.get_room(room)
         min_interval_s = self._settings.vision_analysis_min_interval_ms / 1000.0
-        if (
+        cached_ok = (
             not bypass_min_interval
             and (current - st.last_analysis_ts) < min_interval_s
             and st.last_analysis is not None
             and st.last_analysis.get("task") == norm_task
-        ):
+        )
+        if cached_ok and st.last_analysis is not None:
             return st.last_analysis
 
         self._check_and_record_rpm(current)
-
         schema_cls = _TASK_SCHEMAS[norm_task]
         prompt_text = _TASK_PROMPTS[norm_task]
         if question:
             prompt_text = f"{prompt_text}\nUser question: {question}"
 
-        client = self._get_client()
         t0 = time.perf_counter()
-        raw_fallbacks = [
-            m.strip() for m in self._settings.gemini_vision_fallback_model.split(",") if m.strip()
-        ]
-        all_models: list[str] = []
-        for m in [self._settings.gemini_vision_model, *raw_fallbacks]:
-            if m and m not in all_models:
-                all_models.append(m)
-
-        # Prefer models not currently in cooldown; keep cooled-down models at the end as last resort.
-        ready = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) <= current]
-        cooled = [m for m in all_models if self._model_cooldown_until.get(m, 0.0) > current]
-        models_to_try = ready + cooled
-
-        response = None
-        last_exc: Exception | None = None
-        for idx, model_name in enumerate(models_to_try):
-            has_next = idx + 1 < len(models_to_try)
-            try:
-                response = await client.aio.models.generate_content(
-                    model=model_name,
-                    contents=[
-                        types.Part.from_bytes(data=frame.jpeg_bytes, mime_type="image/jpeg"),
-                        prompt_text,
-                    ],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=schema_cls,
-                        temperature=0.0,
-                    ),
-                )
-                self._model_cooldown_until.pop(model_name, None)
-                break
-            except genai_errors.APIError as exc:
-                code = getattr(exc, "code", None)
-                if code in (429, 503, 504):
-                    self._model_cooldown_until[model_name] = current + 120.0
-                    last_exc = exc
-                    if has_next:
-                        continue
-                    raise VisionQuotaError("I need a short rest.") from exc
-                raise VisionError("vision_api_error", f"Vision API error ({code}): {exc}") from exc
-            except Exception as exc:
-                msg = str(exc)
-                if any(
-                    tok in msg
-                    for tok in (
-                        "429",
-                        "503",
-                        "504",
-                        "RESOURCE_EXHAUSTED",
-                        "UNAVAILABLE",
-                        "DEADLINE",
-                    )
-                ):
-                    self._model_cooldown_until[model_name] = current + 120.0
-                    last_exc = exc
-                    if has_next:
-                        continue
-                    raise VisionQuotaError("I need a short rest.") from exc
-                raise VisionError("vision_error", f"Vision analysis failed: {msg}") from exc
-
-        if response is None:
-            raise VisionQuotaError("I need a short rest.") from last_exc
-
+        response = await self._invoke_models(
+            jpeg_bytes=frame.jpeg_bytes,
+            prompt_text=prompt_text,
+            schema_cls=schema_cls,
+            current=current,
+        )
         ms = int((time.perf_counter() - t0) * 1000)
-        raw_text = response.text or "{}"
-        parsed = schema_cls.model_validate_json(raw_text)
+        parsed = schema_cls.model_validate_json(response.text or "{}")
         parsed_dict = parsed.model_dump()
         parsed_dict["captured_at"] = frame.captured_at
 
-        # Sanitize all string fields inside hazards free_space_hint & food/medicine/describe
-        if norm_task == "hazards" and parsed_dict.get("free_space_hint"):
-            safe_hint, hint_filtered = sanitize_vision_text(
-                str(parsed_dict["free_space_hint"]),
-                neutral_fallback="Use your cane or guide to check the path.",
-            )
-            parsed_dict["free_space_hint"] = None if hint_filtered else safe_hint
-
-        filtered_summary, was_filtered = self._build_safe_summary(norm_task, parsed)
-        if norm_task == "crossing_scene" and CROSSING_LIMITATION not in filtered_summary:
-            filtered_summary = f"{filtered_summary.rstrip('. ')}. {CROSSING_LIMITATION}"
-        if norm_task == "food" and FOOD_DISCLAIMER not in filtered_summary:
-            filtered_summary = f"{filtered_summary.rstrip('. ')}. {FOOD_DISCLAIMER}"
-
+        filtered_summary, was_filtered = self._post_process_summary(norm_task, parsed, parsed_dict)
         result_payload = {
             "task": norm_task,
             "result": parsed_dict,

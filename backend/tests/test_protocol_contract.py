@@ -13,6 +13,9 @@ def _extract_python_emitted_event_types() -> set[str]:
     emitted: set[str] = set()
     targets = [
         REPO_ROOT / "backend" / "baymax" / "agent" / "baymax_agent.py",
+        REPO_ROOT / "backend" / "baymax" / "agent" / "tools_vision_location.py",
+        REPO_ROOT / "backend" / "baymax" / "agent" / "tools_care.py",
+        REPO_ROOT / "backend" / "baymax" / "agent" / "tools_schedule_web.py",
         REPO_ROOT / "backend" / "baymax" / "agent" / "worker.py",
         REPO_ROOT / "backend" / "baymax" / "agent" / "reminders_loop.py",
         REPO_ROOT / "backend" / "baymax" / "vision" / "guardian.py",
@@ -68,7 +71,8 @@ def test_tool_call_names_and_client_messages_sync() -> None:
         encoding="utf-8"
     )
     baymax_ts = (REPO_ROOT / "web" / "lib" / "useBaymax.ts").read_text(encoding="utf-8")
-    py_client_msgs = set(re.findall(r'mtype\s*==\s*"([a-z0-9_.]+)"', worker_py))
+    py_client_msgs = set(re.findall(r'"([a-z0-9_.]+)":\s*_handle_', worker_py))
+    py_client_msgs.update(re.findall(r'mtype\s*==\s*"([a-z0-9_.]+)"', worker_py))
     ts_sent = set(re.findall(r'sendClient\("([a-z0-9_.]+)"', baymax_ts))
     # Every client message sent by useBaymax.ts (except client.hello capability) is handled by worker
     assert ts_sent - {"client.hello"} <= py_client_msgs
