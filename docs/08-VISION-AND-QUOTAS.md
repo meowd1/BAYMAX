@@ -26,3 +26,11 @@
 - Frames live strictly in RAM (`3 s` TTL), never on disk.
 - Location fixes live strictly in RAM (`60 s` TTL, `<= 50 m` accuracy), **never** written to disk, logs, or SQLite `events`.
 - Proactive suggestions (`suggest_for_here`) respect a **30-minute** cooldown (`SUGGESTION_COOLDOWN_MIN`) and are suppressed whenever guide mode or a caution/stop alert is active.
+
+## 5. Cloud Hosting Quotas & Costs (Primary: Railway)
+- **Railway Plans ([docs.railway.com](https://docs.railway.com)):**
+  - **Trial:** `$5` one-time credit for `30 days` (no credit card; deployments stop when trial ends or credit is spent).
+  - **Free:** `$0/month` with `$1/month` usage credit, **services sleep when idle** (unsuitable for 24/7 always-on LiveKit agent dispatch unless awakened).
+  - **Hobby:** `$5/month` including `$5/month` usage credit; **always-on** container + `/data` volume, metered only beyond `$5`.
+- **Region tip:** Deploy Railway in the region closest to your LiveKit Cloud room (e.g., Singapore `asia-southeast1` for India South) to minimize Gemini Live + DataChannel round-trip latency.
+- **Secondary (`render.yaml`):** Render Docker service (note: Render Free web services spin down after idle and lack persistent disks; Starter plan avoids sleep).

@@ -6,7 +6,10 @@ export interface HealthResponse {
   ok: boolean;
   livekit: boolean;
   gemini_key: boolean;
+  google_maps_key?: boolean;
+  internal_secret_set?: boolean;
   db: boolean;
+  worker?: "running" | "stopped";
 }
 
 export interface SessionResponse {

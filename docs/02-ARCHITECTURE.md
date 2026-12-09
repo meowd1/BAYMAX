@@ -56,3 +56,8 @@ flowchart LR
 - `backend/baymax/api/routes_location.py`: internal `POST /api/location/fix`, `POST /api/location/where`, `POST /api/location/nearby`, `POST /api/location/suggest`, `POST /api/location/clear`.
 - `web/lib/useDeviceHeading.ts`: `deviceorientationabsolute` + smoothed heading hook.
 - `web/lib/useLocation.ts`: consent-gated `navigator.geolocation.watchPosition` hook.
+
+## 4. Cloud Deployment Split (Primary: Railway + Vercel; Secondary: Render)
+- **Vercel (`web/`):** Serves Next.js App Router (`/` and `/judge`) over HTTPS. When `NEXT_PUBLIC_BACKEND_URL` points to Railway, both REST (`/api/*`) and WebSockets (`/ws/vision`, `/ws/judge`) connect directly to Railway.
+- **Railway (`backend/railway.json` + `backend/Dockerfile` + `backend/start_cloud.py`, Primary):** Single always-on Docker container binding FastAPI on `0.0.0.0:$PORT`, launching `baymax.agent.worker start` with `/api/health` readiness/worker reporting, and persisting SQLite to `/data/baymax.db` when a `/data` volume is attached. Exits non-zero if either child dies so Railway restarts on failure.
+- **Render (`render.yaml`, Secondary):** Alternative Docker web-service blueprint running the same `backend/Dockerfile`.

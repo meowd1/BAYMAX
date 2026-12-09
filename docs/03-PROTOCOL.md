@@ -12,7 +12,7 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 ## 2. REST (FastAPI, all under `/api`)
 | Method & path | Body → Response | Notes |
 |---|---|---|
-| `GET /health` | → `{ok, livekit:bool, gemini_key:bool, db:bool}` | booleans only |
+| `GET /health` | → `{ok, livekit:bool, gemini_key:bool, google_maps_key:bool, internal_secret_set:bool, db:bool, worker:"running"\|"stopped"}` | booleans + worker status only, no secrets |
 | `POST /session` | `{}` → `{room, pairCode, phoneUrl, judgeToken, livekitUrl, visionToken}` | `/judge` pairing |
 | `POST /token` | `{room, pairCode?, role:"phone"}` → `{room, token, livekitUrl, visionToken}` | phone token |
 | `GET /state/today?room=` | → `{water, reminders, memories, moods, summary_hint, guide_state?, alerts?, location_enabled?}` | hydrates `/judge` |

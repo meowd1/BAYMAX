@@ -1,3 +1,4 @@
+# Secondary deployment target (primary cloud deployment is Railway via backend/railway.json).
 services:
   - type: web
     name: baymax-backend-worker

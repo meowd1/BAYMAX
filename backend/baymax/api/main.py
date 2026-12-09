@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
+import tempfile
+import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from baymax.api.routes_location import router as location_router
@@ -67,16 +70,33 @@ def create_app() -> FastAPI:
     api_router = APIRouter(prefix="/api")
 
     @api_router.get("/health")
-    def health() -> dict[str, bool]:
+    def health(request: Request) -> dict[str, object]:
         cfg = get_settings()
         db_ok = check_db(cfg.resolved_db_path)
         livekit_ok = cfg.has_livekit
         gemini_ok = cfg.has_gemini_key
+
+        hb_raw = os.getenv("BAYMAX_WORKER_HEARTBEAT", "").strip()
+        hb_path = Path(hb_raw) if hb_raw else Path(tempfile.gettempdir()) / "baymax-worker.hb"
+        worker_running = False
+        if hb_path.is_file():
+            try:
+                age = time.time() - float(hb_path.read_text(encoding="utf-8").strip())
+                worker_running = age <= 20.0
+            except (OSError, ValueError):
+                worker_running = False
+        if not worker_running and hasattr(request.app.state, "vision_hub"):
+            hub: VisionHub = request.app.state.vision_hub
+            worker_running = any(bool(socks) for socks in getattr(hub, "_agents", {}).values())
+
         return {
             "ok": db_ok and livekit_ok and gemini_ok,
             "livekit": livekit_ok,
             "gemini_key": gemini_ok,
+            "google_maps_key": bool(cfg.google_maps_api_key),
+            "internal_secret_set": cfg.vision_internal_secret != "baymax-local-internal",
             "db": db_ok,
+            "worker": "running" if worker_running else "stopped",
         }
 
     app.include_router(api_router)

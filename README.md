@@ -42,12 +42,29 @@ Open `http://localhost:3000/judge` on the laptop, scan the QR with the Android p
 ## Always-On Cloud Deployment (No Laptop Needed)
 Vercel hosts only stateless HTTP routes/pages — it cannot keep the `livekit-agents` worker connected to LiveKit Cloud or hold persistent WebSockets (`/ws/vision`, `/ws/judge`). To make your deployed URL answer voice, vision, and location 24/7 with your laptop powered off:
 
-1. **Option A — Deploy `backend/` as one container (Render / Railway / Fly.io):**
-   - Use [render.yaml](render.yaml) or [backend/Dockerfile](backend/Dockerfile) (runs `start_cloud.py`, launching both FastAPI on `$PORT` and `baymax.agent.worker start`).
-   - Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `GOOGLE_API_KEY` on that container.
-   - In your Vercel project settings, set `NEXT_PUBLIC_BACKEND_URL=https://<your-backend-host>` and redeploy so REST + WebSockets (`/api/*`, `/ws/*`) talk directly to the persistent container.
-2. **Option B — Host the agent directly on LiveKit Cloud:**
-   - Install LiveKit CLI (`winget install LiveKit.LiveKitCLI`), run `lk cloud auth`, then from `backend/` run `lk agent create` using [backend/Dockerfile](backend/Dockerfile) and push your `.env` secrets (`lk agent update-secrets`). The container runs both FastAPI (localhost) and `baymax.agent.worker start`, while Vercel's frontend connects over LiveKit Cloud + DataChannel vision/location fallback.
+### Primary: Railway (`backend/railway.json` + `backend/Dockerfile`) + Vercel (`web/`)
+1. **Create Service:** In Railway, deploy from your GitHub repo and set **Root Directory = `backend`** (Railway auto-detects [backend/railway.json](backend/railway.json) and [backend/Dockerfile](backend/Dockerfile), running `start_cloud.py` which binds FastAPI to `0.0.0.0:$PORT` and runs `baymax.agent.worker start`).
+2. **Add Volume:** Attach a Railway persistent volume mounted at **`/data`**. When `/data` exists, `BAYMAX_DB_PATH` automatically defaults to `/data/baymax.db` and creates parent directories.
+3. **Set Variables:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GOOGLE_API_KEY`, `VISION_INTERNAL_SECRET`, `FRONTEND_ORIGIN` (`https://<your-vercel-domain>`), `BAYMAX_TZ` (`Asia/Kolkata`), `LOCATION_PROVIDER=osm`, `NOMINATIM_USER_AGENT` (`BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)`).
+4. **Region & Domain:** Pick the Railway region closest to your LiveKit Cloud region (e.g. `asia-southeast1` Singapore for India South / APAC), confirm **Healthcheck Path = `/api/health`**, and generate a public Railway domain (`https://<service>.up.railway.app`).
+5. **Connect Vercel Frontend:** In Vercel Project Settings → Environment Variables, set `NEXT_PUBLIC_BACKEND_URL=https://<your-railway-domain>` and redeploy so REST (`/api/*`) and WebSockets (`/ws/*`) hit Railway directly.
+
+**Railway Cost Notes:**
+- **Trial:** `$5` one-time credit for `30 days` (no card required; stops once credit or 30 days ends).
+- **Free:** `$0/month` + `$1` usage credit/month, **services sleep when idle** (not suitable for 24/7 always-on voice dispatch).
+- **Hobby:** `$5/month` (includes `$5/month` usage credit; **always-on**, billed per usage only above `$5`).
+
+### Post-Deploy Test Ladder (Laptop Completely OFF)
+1. Stop all local dev servers / close laptop, then open `https://<your-railway-domain>/api/health` on your phone → verify `ok: true`, `worker: "running"`, and zero secret values exposed.
+2. Open `https://<your-vercel-domain>/judge` on a second screen → verify `/api/session`, QR code, and `/ws/judge` status stay connected.
+3. Scan/open `/` on Android Chrome → tap once → verify connected earcon, mic waveform, and voice greeting.
+4. Ask `"what's in front of me?"` → verify rear camera streams via `/ws/vision` and Gemini describes the scene.
+5. Ask `"where am I?"` → confirm consent (`"yes"` or thumbs-up) → verify approximate area + GPS caveat; say `"stop using my location"` → verify location clears.
+6. Run P0 care regression: `"I drank a glass of water"`, set a reminder, `"what's my day looking like?"`, and interrupt BAYMAX mid-sentence.
+
+### Secondary Cloud Options
+- **Render (secondary):** [render.yaml](render.yaml) (Docker runtime running `backend/Dockerfile`).
+- **LiveKit Cloud Agents (alternative):** From `backend/`, run `lk agent create` using [backend/Dockerfile](backend/Dockerfile) and push secrets via `lk agent update-secrets`.
 
 ## Docs
 | File | Contents |

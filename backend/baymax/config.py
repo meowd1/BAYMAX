@@ -17,6 +17,15 @@ load_dotenv(_REPO_ROOT / ".env", override=True)
 load_dotenv(_BACKEND_DIR / ".env", override=True)
 
 
+def _default_db_path() -> str:
+    explicit = os.getenv("BAYMAX_DB_PATH", "").strip()
+    if explicit:
+        return explicit
+    if Path("/data").is_dir():
+        return "/data/baymax.db"
+    return "./baymax.db"
+
+
 def _resolve_db_path(raw: str) -> str:
     if raw == ":memory:":
         return raw
@@ -102,7 +111,7 @@ def get_settings() -> Settings:
         livekit_api_secret=os.getenv("LIVEKIT_API_SECRET", "").strip(),
         google_api_key=os.getenv("GOOGLE_API_KEY", "").strip(),
         baymax_agent_name=os.getenv("BAYMAX_AGENT_NAME", "baymax").strip() or "baymax",
-        baymax_db_path=os.getenv("BAYMAX_DB_PATH", "./baymax.db").strip() or "./baymax.db",
+        baymax_db_path=_default_db_path(),
         baymax_tz=os.getenv("BAYMAX_TZ", "Asia/Kolkata").strip() or "Asia/Kolkata",
         frontend_origin=os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").strip()
         or "http://localhost:3000",
