@@ -220,6 +220,33 @@ export interface PanelShowPayload {
   ttl_s: number;
 }
 
+export type DockCommandState = "open" | "closed" | "toggle";
+
+export interface WebPendingPayload {
+  site: string;
+  label: string;
+  url: string;
+  expires_at: number;
+}
+
+export interface VideoCandidate {
+  id: string;
+  title: string;
+  channel: string;
+  duration: string;
+  embeddable?: boolean;
+}
+
+export interface MediaStatePayload {
+  status: "idle" | "playing" | "paused" | "closed";
+  id?: string;
+  title?: string;
+  channel?: string;
+  duration?: string;
+  volume?: number;
+  candidates?: VideoCandidate[];
+}
+
 export interface TodayStateResponse {
   water: {
     total_ml: number;
@@ -231,6 +258,7 @@ export interface TodayStateResponse {
   reminders: ReminderItem[];
   alarms?: AlarmItem[];
   schedule?: ScheduleItem[];
+  schedule_month?: ScheduleItem[];
   tasks?: TaskItem[];
   memories: MemoryItem[];
   moods: MoodItem[];

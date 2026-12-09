@@ -1,11 +1,15 @@
 "use client";
 
-import { Suspense, useRef } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { AuroraGL } from "@/components/AuroraGL";
 import { CameraTile } from "@/components/CameraTile";
 import { GlassPanel } from "@/components/GlassPanel";
 import { KeyboardFallback } from "@/components/KeyboardFallback";
 import { Orb } from "@/components/Orb";
+import { WebOpenerCard } from "@/components/WebOpenerCard";
+import { YouTubePlayerCard } from "@/components/YouTubePlayerCard";
+import { CalendarDock } from "@/components/dock/CalendarDock";
 import { AlarmsPanel } from "@/components/panels/AlarmsPanel";
 import { SchedulePanel } from "@/components/panels/SchedulePanel";
 import { TasksPanel } from "@/components/panels/TasksPanel";
@@ -17,7 +21,8 @@ function PhoneOrbSurface() {
   const params = useSearchParams();
   const room = params.get("room") ?? undefined;
   const pairCode = params.get("pair") ?? undefined;
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, toggleTheme } = useTheme();
+  const [cssAuroraFallback, setCssAuroraFallback] = useState(false);
   const auroraEnabled = (process.env.NEXT_PUBLIC_AURORA_ENABLED || "true").toLowerCase() !== "false";
 
   const {
@@ -26,6 +31,8 @@ function PhoneOrbSurface() {
     overlays,
     caption,
     audioLevel,
+    micLevel,
+    agentLevel,
     guiding,
     visionStreaming,
     facing,
@@ -36,6 +43,11 @@ function PhoneOrbSurface() {
     blackScreen,
     activePanel,
     ringingAlarm,
+    dockOpen,
+    dockData,
+    webPending,
+    mediaState,
+    tabHidden,
     connect,
     disconnect,
     interrupt,
@@ -43,6 +55,13 @@ function PhoneOrbSurface() {
     snoozeActiveAlarm,
     dismissActiveAlarm,
     closePanel,
+    setDockOpen,
+    completeTaskFromDock,
+    openPendingSite,
+    cancelPendingSite,
+    sendMediaAction,
+    fallbackOpenVideoOnYouTube,
+    showCaption,
     toggleBlackScreen,
   } = useBaymax({ room, pairCode, onThemeChange: setTheme });
 
@@ -77,6 +96,13 @@ function PhoneOrbSurface() {
       void snoozeActiveAlarm(5);
       return;
     }
+    if (webPending) {
+      openPendingSite();
+      return;
+    }
+    if (dockOpen) {
+      setDockOpen(false);
+    }
     if (activePanel && activePanel.panel !== "none") {
       closePanel();
     }
@@ -103,6 +129,14 @@ function PhoneOrbSurface() {
       : "Tap anywhere on screen to connect and start talking."
   }`;
 
+  const dockHidden = guiding || blackScreen || Boolean(ringingAlarm);
+  const forcePauseMedia =
+    guiding ||
+    Boolean(ringingAlarm) ||
+    tabHidden ||
+    overlays.some((o) => o.kind === "safety" || o.kind === "alert");
+  const duckLevel = Number(process.env.NEXT_PUBLIC_MEDIA_DUCK_LEVEL || 20);
+
   return (
     <main
       role="application"
@@ -120,17 +154,28 @@ function PhoneOrbSurface() {
       }}
       style={{ background: blackScreen ? "#000000" : "var(--background)" }}
       className={`relative flex min-h-dvh w-full cursor-pointer flex-col items-center justify-center overflow-hidden select-none transition-colors duration-300 ${
-        blackScreen ? "text-neutral-500" : "text-[var(--foreground)]"
-      }`}
+        dockHidden ? "" : "lg:pl-[268px]"
+      } ${blackScreen ? "text-neutral-500" : "text-[var(--foreground)]"}`}
     >
+      <AuroraGL
+        state={orbState}
+        audioLevel={agentLevel}
+        micLevel={micLevel}
+        seeing={visionStreaming}
+        guiding={guiding}
+        blackScreen={blackScreen}
+        alarmRinging={Boolean(ringingAlarm)}
+        theme={theme}
+        onFallbackToCss={setCssAuroraFallback}
+      />
       {blackScreen ? (
-        <div className="flex flex-col items-center justify-center px-6 text-center">
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
           <p className="text-xs tracking-wide text-neutral-500">
             Power-save mode{guiding ? " · Guiding active" : ""} · Double-tap to show orb
           </p>
         </div>
       ) : (
-        <div className="flex -translate-y-4 flex-col items-center justify-center">
+        <div className="relative z-10 flex -translate-y-4 flex-col items-center justify-center">
           <Orb
             state={orbState}
             overlays={overlays}
@@ -140,7 +185,7 @@ function PhoneOrbSurface() {
             blackScreen={blackScreen}
             alarmRinging={Boolean(ringingAlarm)}
             theme={theme}
-            auroraEnabled={auroraEnabled}
+            auroraEnabled={auroraEnabled && cssAuroraFallback}
           />
           <p
             aria-live="polite"
@@ -185,7 +230,37 @@ function PhoneOrbSurface() {
         hazards={latestHazards}
       />
 
-      {activePanel && activePanel.panel !== "none" && !blackScreen && (
+      <CalendarDock
+        state={dockData}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        open={dockOpen}
+        onOpenChange={setDockOpen}
+        hidden={dockHidden}
+        onCompleteTask={completeTaskFromDock}
+        onItemHint={(msg) => showCaption(msg, 4500)}
+      />
+
+      {webPending && !blackScreen && !guiding && (
+        <WebOpenerCard
+          pending={webPending}
+          onOpen={openPendingSite}
+          onCancel={cancelPendingSite}
+        />
+      )}
+
+      {mediaState && mediaState.status !== "closed" && !blackScreen && !webPending && !activePanel && (
+        <YouTubePlayerCard
+          media={mediaState}
+          ducked={orbState === "speaking" || orbState === "listening"}
+          forcePaused={forcePauseMedia}
+          duckLevel={duckLevel}
+          onMediaAction={sendMediaAction}
+          onNonEmbeddableFallback={fallbackOpenVideoOnYouTube}
+        />
+      )}
+
+      {activePanel && activePanel.panel !== "none" && !blackScreen && !webPending && (
         <GlassPanel
           panel={activePanel.panel}
           title={

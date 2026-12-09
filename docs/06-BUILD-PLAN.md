@@ -114,3 +114,33 @@
 - [ ] **Android Foreground Alarm:** Chime ramps up, vibrates, holds Wake Lock; tap snoozes (`5 min`), long-press dismisses, voice/palm works.
 - [ ] **Android Panel Gestures:** Swipe-down, tap-outside, and voice `"close"` dismiss without blocking Orb or Camera Tile.
 - [ ] **Android Camera Tile:** Appears on `see`/`start_guiding`, expands/collapses, hides on long-press and black power-save mode.
+
+---
+
+## UI Upgrade 2: AuroraGL, Calendar Dock, Safe Web & YouTube Phases (A–E)
+
+### Phase A — `AuroraGL` WebGL Shader + CSS Fallback
+- [x] `AuroraGL.tsx`: domain-warped fbm curtains, ray striations, stars in night theme, `uLevel`/`uMicLevel`/`uState`/`uTheme`, 50% scale, `DPR<=1.5`, 30fps idle cap, `webglcontextlost`, `>24ms` progressive degrade -> CSS `Aurora.tsx`.
+**Gate A:** WebGL shader, audio reactivity, progressive degrade, context recovery, and CSS fallback verified cleanly in build/lint.
+
+### Phase B — Responsive Calendar Dock (`components/dock/*`) + `/judge`
+- [x] Desktop `340px` sidebar, `700–1023px` `72px` expandable rail, phone `14px` left edge-handle swipe drawer, month dot indicators, Up Next timeline + overlap badge, checkable tasks, alarms, water bar.
+- [x] Voice `control_dock("open"|"closed")` + live updates from `baymax.events`; auto-hidden in guide/power-save/alarm; mirrored on `/judge`.
+**Gate B:** All 3 responsive modes + `/judge` dock verified without blocking Orb tap target.
+
+### Phase C — Safe Website Opening (`open_site` + `web.pending`)
+- [x] `backend/baymax/web/opener.py`: strict HTTPS template builder from `WEB_ALLOWLIST`, rejects IPs/shorteners/credentials/JS/data URLs & untrusted camera links.
+- [x] Two-step `web.pending` tap-to-open card (`20 s` TTL, `rel=noopener`, listening-pause notice) + blocked in guide mode.
+**Gate C:** `"open YouTube/Google/Maps"` opens safely via tap; red-team arbitrary/OCR/redirect/shortener URLs are rejected.
+
+### Phase D — YouTube Data API v3 Search & IFrame Player
+- [x] `backend/baymax/web/youtube.py`: `search.list` (`videoEmbeddable=true`, `safeSearch=moderate`) + `videos.list` duration (`<=3` candidates, server-side `YOUTUBE_API_KEY` on Railway only).
+- [x] `YouTubePlayerCard.tsx`: official YouTube IFrame Player, tap-to-start, voice audio ducking (`MEDIA_DUCK_LEVEL`), auto-pause on alarm/emergency/guide alert/hidden tab, headphone hint, `/judge` status line.
+**Gate D:** Search, embed, media controls, ducking, safety pauses, and guide-mode block verified.
+
+### Phase E — Full Regression & Android Upgrade 2 Checklist
+- [x] Full backend `pytest`, `ruff`, frontend `tsc`, `eslint`, `next build`, and updated safety red-team checks pass.
+- [ ] **Android AuroraGL FPS & GPU:** Smooth `>=50 fps` speaking curtains, crisp recovery after `webglcontextlost`.
+- [ ] **Android Dock Gestures:** Left-edge swipe-right drawer on portrait phone, landscape rail, auto-hide in guide mode.
+- [ ] **Android Pending-Open Tap:** Fresh user tap opens external site in Chrome without popup block and warns mic pauses.
+- [ ] **Android YouTube Playback & Ducking:** Official IFrame starts on tap, lowers volume while BAYMAX speaks, pauses on tab hide.

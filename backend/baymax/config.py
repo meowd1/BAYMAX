@@ -85,6 +85,15 @@ class Settings(BaseModel):
     glass_ml: int = 250
     default_theme: str = "night"
     aurora_enabled: bool = True
+    aurora_mode: str = "auto"
+    aurora_max_dpr: float = 1.5
+    dock_default: str = "auto"
+    web_allowlist: str = (
+        "youtube.com,youtu.be,google.com,maps.google.com,wikipedia.org,"
+        "mail.google.com,calendar.google.com"
+    )
+    youtube_api_key: str = ""
+    media_duck_level: int = 20
     alarm_max_ring_seconds: int = 120
     alarm_max_auto_snoozes: int = 3
     panel_default_ttl_seconds: int = 8
@@ -175,6 +184,15 @@ def get_settings() -> Settings:
             else "night"
         ),
         aurora_enabled=os.getenv("AURORA_ENABLED", "true").strip().lower() not in {"0", "false", "no"},
+        aurora_mode=os.getenv("AURORA_MODE", "auto").strip().lower() or "auto",
+        aurora_max_dpr=float(os.getenv("AURORA_MAX_DPR", "1.5")),
+        dock_default=os.getenv("DOCK_DEFAULT", "auto").strip().lower() or "auto",
+        web_allowlist=os.getenv(
+            "WEB_ALLOWLIST",
+            "youtube.com,youtu.be,google.com,maps.google.com,wikipedia.org,mail.google.com,calendar.google.com",
+        ).strip(),
+        youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
+        media_duck_level=max(0, min(100, int(os.getenv("MEDIA_DUCK_LEVEL", "20")))),
         alarm_max_ring_seconds=int(os.getenv("ALARM_MAX_RING_SECONDS", "120")),
         alarm_max_auto_snoozes=int(os.getenv("ALARM_MAX_AUTO_SNOOZES", "3")),
         panel_default_ttl_seconds=int(os.getenv("PANEL_DEFAULT_TTL_SECONDS", "8")),

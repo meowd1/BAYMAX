@@ -34,3 +34,8 @@
   - **Hobby:** `$5/month` including `$5/month` usage credit; **always-on** container + `/data` volume, metered only beyond `$5`.
 - **Region tip:** Deploy Railway in the region closest to your LiveKit Cloud room (e.g., Singapore `asia-southeast1` for India South) to minimize Gemini Live + DataChannel round-trip latency.
 - **Secondary (`render.yaml`):** Render Docker service (note: Render Free web services spin down after idle and lack persistent disks; Starter plan avoids sleep).
+
+## 6. YouTube Data API v3 Quotas & Safe Search Policy
+- **Quota cost (verified against YouTube Data API v3 docs):** Each `search.list` request costs **100 quota units** (default daily project quota is 10,000 units = ~100 searches/day); `videos.list` (for `contentDetails` duration) costs **1 unit**. Cache identical recent queries (~10 min in RAM) and cap results to `3`.
+- **Mandatory filters:** Always set `type=video`, `videoEmbeddable=true`, and `safeSearch=moderate`; keep `YOUTUBE_API_KEY` server-side only (Railway backend, never Vercel frontend).
+- **Audio & Echo:** Video audio can feed back into the device mic; default ducking lowers player volume (`MEDIA_DUCK_LEVEL=20`) while speech is active and recommends headphones in UI copy.

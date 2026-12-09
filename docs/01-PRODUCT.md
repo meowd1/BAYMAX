@@ -27,8 +27,9 @@
 | F9–F11 | On-demand Gemini vision (`see`: `describe`, `read`, `food`, `medicine`), indoor `GuardianLoop`, advisory `assess_crossing` + regex filter, top-right Glass Camera Tile | P0 |
 | F12 | Android Chrome hardening (`exact` environment camera, `deviceorientationabsolute`, `visibilitychange` guide-stop guard) | P0 |
 | F13 | Consent-based location awareness (`where_am_i`, `nearby` OSM/Google, `suggest_for_here` Open-Meteo, `location_off`) | P0 |
-| F14 | Foreground-only Alarms, Schedule (with overlap warnings), Tasks, auto-hiding Glass Sheets (`Alarms`, `Schedule`, `Tasks`), voice Night/Light theme toggle | P1 |
-| F15 | Hindi/Hinglish tuning, consent memory, mood check-ins, MediaPipe gestures | P1 |
+| F14 | Foreground-only Alarms, Schedule (with overlap warnings), Tasks, responsive glass Calendar Dock, Night/Light voice theme toggle | P1 |
+| F15 | Safe allowlisted `open_site` (pending-open tap), YouTube Data API v3 + IFrame Player with ducking (blocked during guide mode) | P1 |
+| F16 | Hindi/Hinglish tuning, consent memory, mood check-ins, MediaPipe gestures | P1 |
 
 ## Non-goals
-Dashboards on the phone, background/closed-tab alarms, background GPS/camera while screen is off, turn-by-turn walking navigation (`"walk N steps then cross"`), certifying road/path safety, medical diagnosis/dosing, face recognition, storing location history.
+Phone observer dashboards, background/closed-tab alarms, unprompted popups without user tap, non-allowlisted / OCR-extracted URL opens, YouTube playback during walking guide mode, payments/logins/form filling, turn-by-turn walking navigation, medical diagnosis/dosing, face recognition, storing location history.

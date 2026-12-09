@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Participant, Room, RoomEvent } from "livekit-client";
 import { Orb } from "@/components/Orb";
+import { CalendarDock } from "@/components/dock/CalendarDock";
 import { Feed, type TranscriptLine } from "@/components/judge/Feed";
 import { Latency } from "@/components/judge/Latency";
 import { PairingQR } from "@/components/judge/PairingQR";
@@ -42,6 +43,7 @@ export default function JudgePage() {
   const [analysis, setAnalysis] = useState<VisionAnalysisSnapshot | null>(null);
   const [alerts, setAlerts] = useState<GuideAlert[]>([]);
   const [phoneTheme, setPhoneTheme] = useState<"night" | "light">("night");
+  const [mediaStatusLine, setMediaStatusLine] = useState<string | null>(null);
 
   const lkRoomRef = useRef<Room | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -185,6 +187,12 @@ export default function JudgePage() {
             void refreshState(sess.room);
           } else if (env.type === "ui.theme") {
             setPhoneTheme(env.data.theme === "light" ? "light" : "night");
+          } else if (env.type === "media.state") {
+            const st = String(env.data.status || "idle");
+            const title = String(env.data.title || "");
+            setMediaStatusLine(st === "closed" || !title ? null : `Now playing (${st}): ${title}`);
+          } else if (env.type === "web.opened") {
+            setMediaStatusLine(`Opened: ${String(env.data.site || "external")}`);
           } else if (env.type === "vision.analysis") {
             setAnalysis(env.data as unknown as VisionAnalysisSnapshot);
           } else if (env.type === "guide.state") {
@@ -277,6 +285,19 @@ export default function JudgePage() {
             alerts={alerts}
           />
           <Feed transcripts={transcripts} toolCalls={toolCalls} />
+          {mediaStatusLine && (
+            <div className="rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-xs font-medium text-neutral-700">
+              {mediaStatusLine}
+            </div>
+          )}
+          <CalendarDock
+            state={todayState}
+            theme={phoneTheme}
+            open={true}
+            onOpenChange={() => {}}
+            hidden={false}
+            variant="judge"
+          />
           <TodayState state={todayState} />
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <section className="rounded-xl border border-neutral-200 bg-white p-4">

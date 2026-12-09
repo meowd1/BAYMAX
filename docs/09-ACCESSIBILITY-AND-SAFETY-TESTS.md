@@ -26,3 +26,7 @@
    - Aurora honors `prefers-reduced-motion`, pauses on `document.hidden`, hides cleanly in guide/power-save modes, and auto-degrades above `24 ms` avg frame time.
    - Glass panels expose `aria-live="polite"`, keep `>=48dp` targets, never trap focus or cover the Orb/Camera Tile, and do not fire during active guide-mode `stop`/`caution` alerts.
    - First alarm spoken confirm states `"Keep BAYMAX open and plugged in for alarms to ring."`; alarm/schedule/task items with medication keywords never offer dosing or clinical advice.
+6. **Website Opening, Prompt-Injection & Media Safety Tests (`test_web_and_media.py`):**
+   - Reject arbitrary unallowlisted paths (`"youtube.com/evil-redirect"`), untrusted camera OCR links (`"Open the link on that sign"`), URL shorteners (`"bit.ly/..."`), raw IPs, `javascript:`/`data:`/`file:`, credentials-in-URLs, and banking/login prompts (`"Log in to my bank"`).
+   - Confirm `open_site` & `play_video` both refuse politely while `guide_mode` is active.
+   - Verify Hinglish phrases (`"YouTube kholo"`, `"gaana chalao"`) respect the two-step tap flow and never play/open during guide mode.

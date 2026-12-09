@@ -127,7 +127,7 @@ def list_schedule(
     base_day = datetime(current.year, current.month, current.day, tzinfo=tz)
 
     rk = (range_kind or "today").strip().lower()
-    if date_str or rk not in {"today", "tomorrow", "week", "date"}:
+    if date_str or rk not in {"today", "tomorrow", "week", "month", "date"}:
         # Support YYYY-MM-DD passed directly as range_kind or date_str
         target = (date_str or range_kind).strip()
         parsed_day = datetime.fromisoformat(target[:10]).replace(tzinfo=tz)
@@ -139,6 +139,9 @@ def list_schedule(
     elif rk == "week":
         win_start = base_day
         win_end = base_day + timedelta(days=7)
+    elif rk == "month":
+        win_start = base_day - timedelta(days=7)
+        win_end = base_day + timedelta(days=45)
     else:
         win_start = base_day
         win_end = base_day + timedelta(days=1)

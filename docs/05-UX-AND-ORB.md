@@ -8,10 +8,16 @@ Calm, premium, minimal, **Android Chrome accessibility-first**. Original design 
   - Both use `backdrop-filter: blur(18px) saturate(140%)` (with `-webkit-` prefix), `20–24px` radius, WCAG AA text contrast, and `@supports not (backdrop-filter: blur(1px))` opaque fallback. Switchable by voice (`"dark mode"` / `"light mode"`), persisted in `localStorage`.
   - Plus an optional **black OLED power-save screen** (`#000000`) where touch anywhere stays active and the screen remains ON.
 
-## Aurora Around the Orb (`components/Aurora.tsx`)
-- 4 layered CSS gradient curtains (`#2EE6C5` teal, `#7CFFD4` mint, `#35C8FF` cyan, `#4D7CFF` blue, faint `#8A7CFF` violet) using `mask-image` fades, `transform`/`opacity` only, `12–25s` drift loops, `mix-blend-mode: screen` (`night`) / `soft-light` (`light`), `contain: paint`.
-- **State behaviour:** `speaking` = full audio-reactive aurora; `listening` = faint teal ring reacting to mic EMA; `thinking` = cool-blue shimmer; `seeing` = slim cyan ring; `idle`/`resting`/`disconnected` = off/barely visible; safety/error keep amber/coral meaning.
-- **Android 50 fps guard:** No large `filter: blur()`. Pauses when `document.hidden`; auto-degrades to single soft glow if average frame time exceeds `24 ms` for `2 s`. Disabled in power-save/guide mode and `prefers-reduced-motion` (static soft glow).
+## Aurora Around the Orb (`components/AuroraGL.tsx` + `Aurora.tsx` fallback)
+- **`AuroraGL.tsx` (WebGL single fragment shader):** Fixed full-viewport canvas (`pointer-events: none`), domain-warped fbm aurora curtains across upper ~60% with high-frequency vertical ray striations, drifting folds, bright lower fringe, faint violet upper rim, subtle twinkling stars in `night` mode, and soft orb floor reflection. Rendered at `~50%` resolution (`DPR` capped `1.5`), `30 fps` cap when idle, pauses when `document.hidden`, handles `webglcontextlost`/`restored`. Auto-degrades (`lower res` → `fewer octaves` → CSS `Aurora.tsx`) if avg frame time `>24 ms` for `2 s`, and falls back silently when WebGL is unavailable. Disabled in power-save/guide mode and `prefers-reduced-motion` (static glow). Light theme uses lower-saturation soft curtains.
+
+## Calendar Dock (`components/dock/*`)
+- Glass container showing header (date/weekday + theme toggle), minimal month calendar (aurora today ring, day dots, arrow/swipe month nav), Up Next timeline (now-marker, emphasized next event, overlap badges), checkable Tasks, Alarms, and slim Water bar. Tabular numerals, 1px hairline dividers.
+- Responsive breakpoints: `>=1024 px` = `340 px` permanent left dock; `700–1023 px` = `72 px` rail expanding on tap/hover; phone portrait = `14 px` left glass edge-handle sliding in drawer (`max 85vw`, voice `"open calendar"` / `"close"`). Auto-hides in guide mode, power-save, or active ringing alarm. Orb stays centered with full tap target; `/judge` mirrors Dock cleanly.
+
+## Pending-Open Web Cards & YouTube IFrame Player
+- Browsers block popups without a fresh tap: `web.pending` renders a glass `"Open <site>"` card (`20 s` expiry, pauses mic note) — next screen tap opens via `window.open(..., rel="noopener")`.
+- Official YouTube IFrame Player (`"Now playing"` glass card, playback starts on user tap, ducks volume cleanly while BAYMAX/user speaks, pauses on alarm/emergency/guide alert/tab hidden; headphones recommended). Both disabled in guide mode.
 
 ## Foreground Alarms, Glass Sheets & Camera Tile
 - **Foreground Alarms:** On `alarm.ringing`, plays WebAudio synthesized rising chime ramp (`~20 s`), distinct vibration, Wake Lock, amber/aurora pulse. Snooze (`5 min`) by single tap, voice `"snooze"`, or palm gesture; dismiss by long-press (`600 ms`), thumbs-up, or voice `"stop"`. Auto-snoozes after `2 min` (`max 3`). Honest copy: alarms ring **only while BAYMAX stays open in the foreground**.

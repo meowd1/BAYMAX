@@ -229,6 +229,21 @@ async def _handle_client_message(
             await agent.snooze_alarm(id=alarm_id, minutes=mins)
         elif action == "dismiss":
             await agent.dismiss_alarm(id=alarm_id)
+    elif mtype == "task.action":
+        action = str(data.get("action", "")).lower()
+        tid = data.get("id")
+        if tid is not None and action == "complete":
+            await agent.complete_task(id_or_title=str(tid))
+        elif tid is not None and action == "delete":
+            await agent.delete_task(id=int(tid))
+    elif mtype == "media.action":
+        action = str(data.get("action", "")).lower()
+        if action in {"pause", "resume", "next", "volume_up", "volume_down", "close"}:
+            await agent.media_control(action=action)  # type: ignore[arg-type]
+    elif mtype == "web.opened":
+        site_name = str(data.get("site") or "external").strip()
+        # Audit ONLY site name (never full URL with query text)
+        await events.emit("web.opened", {"site": site_name})
     elif mtype == "client.rest":
         await events.emit("session.ended", {"reason": "client_rest"})
         session.shutdown()

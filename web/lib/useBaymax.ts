@@ -11,19 +11,22 @@ import {
   Track,
   type RpcInvocationData,
 } from "livekit-client";
-import { createPhoneToken } from "./api";
+import { createPhoneToken, getTodayState } from "./api";
 import type {
   AgentState,
   GuideAlert,
   HazardItem,
   LocationFixPayload,
   LocationSetRpcPayload,
+  MediaStatePayload,
   OrbOverlay,
   OrbVisualState,
   PanelShowPayload,
   ProtocolEnvelope,
+  TodayStateResponse,
   UiPulseRpcPayload,
   VisionStreamRpcPayload,
+  WebPendingPayload,
 } from "./protocol";
 import { useAlarmAudio } from "./useAlarmAudio";
 import { useAudioLevel } from "./useAudioLevel";
@@ -55,6 +58,11 @@ interface BaymaxReducerState {
   activePanel: PanelShowPayload | null;
   ringingAlarm: RingingAlarmState | null;
   latestHazards: HazardItem[];
+  dockOpen: boolean;
+  dockData: TodayStateResponse | null;
+  webPending: WebPendingPayload | null;
+  mediaState: MediaStatePayload | null;
+  tabHidden: boolean;
 }
 
 type Action =
@@ -73,7 +81,12 @@ type Action =
   | { type: "TOGGLE_BLACK_SCREEN"; value?: boolean }
   | { type: "SHOW_PANEL"; panel: PanelShowPayload | null }
   | { type: "ALARM_RINGING"; alarm: RingingAlarmState | null }
-  | { type: "HAZARDS"; hazards: HazardItem[] };
+  | { type: "HAZARDS"; hazards: HazardItem[] }
+  | { type: "DOCK_OPEN"; open: boolean | "toggle" }
+  | { type: "DOCK_DATA"; data: TodayStateResponse | null }
+  | { type: "WEB_PENDING"; pending: WebPendingPayload | null }
+  | { type: "MEDIA_STATE"; media: MediaStatePayload | null }
+  | { type: "TAB_HIDDEN"; hidden: boolean };
 
 const INITIAL_STATE: BaymaxReducerState = {
   connection: "disconnected",
@@ -90,6 +103,11 @@ const INITIAL_STATE: BaymaxReducerState = {
   activePanel: null,
   ringingAlarm: null,
   latestHazards: [],
+  dockOpen: false,
+  dockData: null,
+  webPending: null,
+  mediaState: null,
+  tabHidden: false,
 };
 
 function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState {
@@ -168,6 +186,10 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
       return {
         ...state,
         overlays: state.overlays.filter((o) => !("until" in o) || o.until > action.now),
+        webPending:
+          state.webPending && state.webPending.expires_at * 1000 <= action.now
+            ? null
+            : state.webPending,
       };
     case "TOGGLE_BLACK_SCREEN":
       return {
@@ -188,6 +210,31 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
       return {
         ...state,
         latestHazards: action.hazards,
+      };
+    case "DOCK_OPEN":
+      return {
+        ...state,
+        dockOpen: action.open === "toggle" ? !state.dockOpen : action.open,
+      };
+    case "DOCK_DATA":
+      return {
+        ...state,
+        dockData: action.data,
+      };
+    case "WEB_PENDING":
+      return {
+        ...state,
+        webPending: action.pending,
+      };
+    case "MEDIA_STATE":
+      return {
+        ...state,
+        mediaState: action.media && action.media.status !== "closed" ? action.media : null,
+      };
+    case "TAB_HIDDEN":
+      return {
+        ...state,
+        tabHidden: action.hidden,
       };
   }
 }
@@ -281,9 +328,19 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     }
   }, []);
 
+  const refreshDock = useCallback(async (room?: string | null) => {
+    try {
+      const st = await getTodayState(room ?? undefined);
+      dispatch({ type: "DOCK_DATA", data: st });
+    } catch {
+      // retry on next domain event
+    }
+  }, []);
+
   // Foreground limit & Wake Lock recovery on Android Chrome visibilitychange
   useEffect(() => {
     const onVis = () => {
+      dispatch({ type: "TAB_HIDDEN", hidden: document.visibilityState !== "visible" });
       if (document.visibilityState === "visible") {
         if (state.connection === "connected") {
           void acquireWakeLock();
@@ -554,6 +611,7 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
                 until: Date.now() + 3300,
               },
             });
+            void refreshDock(tokenRes.room);
           } else if (env.type === "reminder.due") {
             triggerEarcon("alert_caution");
             dispatch({
@@ -564,6 +622,9 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
                 until: Date.now() + 4000,
               },
             });
+            void refreshDock(tokenRes.room);
+          } else if (env.type === "reminder.created" || env.type === "reminder.updated") {
+            void refreshDock(tokenRes.room);
           } else if (env.type === "memory.proposed") {
             dispatch({ type: "ADD_OVERLAY", overlay: { kind: "memory_pending" } });
           } else if (env.type === "memory.saved" || env.type === "memory.deleted") {
@@ -576,6 +637,9 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
           } else if (env.type === "guide.state") {
             const active = Boolean(env.data.active);
             dispatch({ type: "GUIDE_STATE", active });
+            if (active) {
+              dispatch({ type: "WEB_PENDING", pending: null });
+            }
             triggerEarcon(active ? "guiding_on" : "guiding_off");
           } else if (env.type === "guide.alert") {
             const alert = env.data as unknown as GuideAlert;
@@ -599,8 +663,23 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
           } else if (env.type === "ui.theme") {
             const t = env.data.theme === "light" ? "light" : "night";
             onThemeChangeRef.current?.(t);
+          } else if (env.type === "ui.dock") {
+            const st = String(env.data.state || "open");
+            dispatch({
+              type: "DOCK_OPEN",
+              open: st === "closed" ? false : st === "toggle" ? "toggle" : true,
+            });
+          } else if (env.type === "schedule.updated" || env.type === "task.updated") {
+            void refreshDock(tokenRes.room);
+          } else if (env.type === "web.pending") {
+            const pending = env.data as unknown as WebPendingPayload;
+            dispatch({ type: "WEB_PENDING", pending });
+          } else if (env.type === "media.state") {
+            const media = env.data as unknown as MediaStatePayload;
+            dispatch({ type: "MEDIA_STATE", media });
           } else if (env.type === "alarm.created") {
             showCaption("Alarm set · Keep BAYMAX open & plugged in to ring.", 4500);
+            void refreshDock(tokenRes.room);
           } else if (env.type === "alarm.ringing") {
             void acquireWakeLock();
             const label = String(env.data.label || "Alarm");
@@ -610,12 +689,14 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
               alarm: { id: Number(env.data.id || 0), label, time_of_day: tod },
             });
             showCaption(`Alarm: ${label} · Tap to snooze 5m, hold to stop`, 8000);
+            void refreshDock(tokenRes.room);
           } else if (
             env.type === "alarm.snoozed" ||
             env.type === "alarm.dismissed" ||
             env.type === "alarm.cancelled"
           ) {
             dispatch({ type: "ALARM_RINGING", alarm: null });
+            void refreshDock(tokenRes.room);
           } else if (env.type === "error") {
             triggerEarcon("error");
             showCaption(String(env.data.message || "Something went wrong."), 4500);
@@ -692,6 +773,7 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
       setGestureArmed(true);
       dispatch({ type: "CONNECTED" });
       triggerEarcon("connected");
+      void refreshDock(tokenRes.room);
 
       window.setTimeout(() => {
         if (!roomRef.current) return;
@@ -714,6 +796,7 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     disconnect,
     initialRoom,
     pairCode,
+    refreshDock,
     releaseWakeLock,
     requestHeadingPermission,
     roomName,
@@ -772,6 +855,62 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     dispatch({ type: "SHOW_PANEL", panel: null });
   }, []);
 
+  const setDockOpen = useCallback((open: boolean) => {
+    dispatch({ type: "DOCK_OPEN", open });
+  }, []);
+
+  const completeTaskFromDock = useCallback(
+    (taskId: number) => {
+      void publishClientMessage("task.action", { id: taskId, action: "complete" });
+      showCaption("Completing task…", 2000);
+    },
+    [publishClientMessage, showCaption]
+  );
+
+  const openPendingSite = useCallback(() => {
+    const pending = state.webPending;
+    if (!pending) return;
+    dispatch({ type: "WEB_PENDING", pending: null });
+    window.open(pending.url, "_blank", "noopener,noreferrer");
+    showCaption(`Opened ${pending.label}`, 3500);
+    void publishClientMessage("web.opened", { site: pending.site });
+  }, [publishClientMessage, showCaption, state.webPending]);
+
+  const cancelPendingSite = useCallback(() => {
+    dispatch({ type: "WEB_PENDING", pending: null });
+  }, []);
+
+  const sendMediaAction = useCallback(
+    (action: {
+      action: "pause" | "resume" | "next" | "volume_up" | "volume_down" | "close";
+      id?: string;
+      title?: string;
+    }) => {
+      if (action.action === "close") {
+        dispatch({ type: "MEDIA_STATE", media: null });
+      }
+      void publishClientMessage("media.action", action);
+    },
+    [publishClientMessage]
+  );
+
+  const fallbackOpenVideoOnYouTube = useCallback(
+    (videoId: string, title: string) => {
+      dispatch({ type: "MEDIA_STATE", media: null });
+      dispatch({
+        type: "WEB_PENDING",
+        pending: {
+          site: "youtube",
+          label: `${title} on YouTube`,
+          url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+          expires_at: Math.floor(Date.now() / 1000) + 20,
+        },
+      });
+      showCaption("This video can't be embedded — tap anywhere to open on YouTube.", 5000);
+    },
+    [showCaption]
+  );
+
   const onGesture = useCallback(
     (gesture: DetectedGesture, confidence: number) => {
       if (gesture === "wave" && state.connection === "resting") {
@@ -822,6 +961,8 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     overlays: state.overlays,
     caption: state.caption,
     audioLevel,
+    micLevel,
+    agentLevel,
     guiding: state.guiding,
     visionStreaming: state.visionStreaming || frameStreaming,
     facing: state.facing,
@@ -832,6 +973,11 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     blackScreen: state.blackScreen,
     activePanel: state.activePanel,
     ringingAlarm: state.ringingAlarm,
+    dockOpen: state.dockOpen,
+    dockData: state.dockData,
+    webPending: state.webPending,
+    mediaState: state.mediaState,
+    tabHidden: state.tabHidden,
     roomName,
     connect,
     disconnect,
@@ -840,6 +986,13 @@ export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBay
     snoozeActiveAlarm,
     dismissActiveAlarm,
     closePanel,
+    setDockOpen,
+    completeTaskFromDock,
+    openPendingSite,
+    cancelPendingSite,
+    sendMediaAction,
+    fallbackOpenVideoOnYouTube,
+    showCaption,
     toggleBlackScreen: (value?: boolean) => dispatch({ type: "TOGGLE_BLACK_SCREEN", value }),
   };
 }

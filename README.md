@@ -17,6 +17,10 @@ Built for the **Human-AI Interaction** challenge: *rethink the interface between
 - **Location & Weather (consent-first)** — "where am I?", "what pharmacy is nearby?", and context-aware suggestions (OpenStreetMap Nominatim/Overpass + Open-Meteo).
 - **Gesture** — raised palm = stop talking, thumbs-up = yes, wave = wake.
 - **Care & productivity tools by voice** — water tracking, reminders (spoken nudge), **foreground alarms** (rising WebAudio chime + vibrate + snooze/dismiss by voice, tap, or gesture), schedule events with overlap warnings, prioritized tasks, emotional check-ins, daily summary, consent-based memory, and voice dark/light theme switching.
+- **UI & Media (`AuroraGL`, Calendar Dock, Safe Web & YouTube):**
+  - Full-viewport WebGL domain-warped fbm `AuroraGL` (50% scale, capped `DPR<=1.5`, auto-degrades to CSS `Aurora`, off in guide/power-save).
+  - Responsive glass Calendar Dock (`340 px` desktop sidebar, `72 px` tablet rail, phone left edge-handle swipe drawer) with month dots, today's agenda + now-marker, checkable tasks, alarms, and water bar.
+  - Voice-triggered allowlisted website opener (`open_site` with two-step user-tap opening due to browser popup security; opening an external tab backgrounds BAYMAX and pauses mic/camera) + official YouTube Data API v3 + IFrame Player (`play_video`, `media_control` with audio ducking while speaking — **headphones recommended** to prevent echo into the mic; both disabled while guide mode is active).
   > **Alarm honesty:** Alarms ring **only while BAYMAX stays open in the foreground** — keep BAYMAX open and plugged in for alarms to ring.
 
 ## Android Chrome Setup (Primary Device)
@@ -46,7 +50,7 @@ Vercel hosts only stateless HTTP routes/pages — it cannot keep the `livekit-ag
 ### Primary: Railway (`backend/railway.json` + `backend/Dockerfile`) + Vercel (`web/`)
 1. **Create Service:** In Railway, deploy from your GitHub repo and set **Root Directory = `backend`** (Railway auto-detects [backend/railway.json](backend/railway.json) and [backend/Dockerfile](backend/Dockerfile), running `start_cloud.py` which binds FastAPI to `0.0.0.0:$PORT` and runs `baymax.agent.worker start`).
 2. **Add Volume:** Attach a Railway persistent volume mounted at **`/data`**. When `/data` exists, `BAYMAX_DB_PATH` automatically defaults to `/data/baymax.db` and creates parent directories.
-3. **Set Variables:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GOOGLE_API_KEY`, `VISION_INTERNAL_SECRET`, `FRONTEND_ORIGIN` (`https://<your-vercel-domain>`), `BAYMAX_TZ` (`Asia/Kolkata`), `LOCATION_PROVIDER=osm`, `NOMINATIM_USER_AGENT` (`BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)`).
+3. **Set Variables:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `GOOGLE_API_KEY`, `VISION_INTERNAL_SECRET`, `FRONTEND_ORIGIN` (`https://<your-vercel-domain>`), `BAYMAX_TZ` (`Asia/Kolkata`), `LOCATION_PROVIDER=osm`, `NOMINATIM_USER_AGENT` (`BAYMAX-Companion/0.2 (https://github.com/meowd1/BAYMAX)`), and optional `YOUTUBE_API_KEY` + `WEB_ALLOWLIST` + `MEDIA_DUCK_LEVEL=20` (**keep `YOUTUBE_API_KEY` in Railway only, never in Vercel/frontend env vars**).
 4. **Region & Domain:** Pick the Railway region closest to your LiveKit Cloud region (e.g. `asia-southeast1` Singapore for India South / APAC), confirm **Healthcheck Path = `/api/health`**, and generate a public Railway domain (`https://<service>.up.railway.app`).
 5. **Connect Vercel Frontend:** In Vercel Project Settings → Environment Variables, set `NEXT_PUBLIC_BACKEND_URL=https://<your-railway-domain>` and redeploy so REST (`/api/*`) and WebSockets (`/ws/*`) hit Railway directly.
 

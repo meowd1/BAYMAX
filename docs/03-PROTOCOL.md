@@ -15,7 +15,7 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `GET /health` | → `{ok, livekit:bool, gemini_key:bool, google_maps_key:bool, internal_secret_set:bool, db:bool, worker:"running"\|"stopped"}` | booleans + worker status only, no secrets |
 | `POST /session` | `{}` → `{room, pairCode, phoneUrl, judgeToken, livekitUrl, visionToken}` | `/judge` pairing |
 | `POST /token` | `{room, pairCode?, role:"phone"}` → `{room, token, livekitUrl, visionToken}` | phone token |
-| `GET /state/today?room=` | → `{water, reminders, alarms, schedule, tasks, memories, moods, summary_hint, guide_state?, alerts?, location_enabled?}` | hydrates `/judge` & panels |
+| `GET /state/today?room=` | → `{water, reminders, alarms, schedule, schedule_month, tasks, memories, moods, summary_hint, guide_state?, alerts?, location_enabled?}` | hydrates Dock & `/judge` |
 | `POST /vision/analyze` | `{room, task, question?}` → `{task, result, filtered_summary, captured_at}` | internal secret |
 | `POST /vision/guide` | `{room, active:boolean}` → `{active:boolean}` | internal secret |
 | `POST /location/fix` | `{room, lat, lon, accuracy_m, speed?, heading?, ts}` → `{ok}` | internal secret (from agent receiving `location.fix`); RAM only, never logged |
@@ -56,6 +56,10 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `task.updated` | `{action, item?}` | both |
 | `panel.show` | `{panel:"alarms"\|"schedule"\|"tasks"\|"water"\|"none", items?:array, ttl_s:number}` | both |
 | `ui.theme` | `{theme:"night"\|"light"}` | phone + judge |
+| `ui.dock` | `{state:"open"\|"closed"\|"toggle"}` | phone + judge |
+| `web.pending` | `{site, label, url, expires_at}` | phone + judge (`site` only) |
+| `web.opened` | `{site}` | both |
+| `media.state` | `{status:"idle"\|"playing"\|"paused"\|"closed", title?, channel?, id?, volume?}` | both |
 | `gesture.ack` | `{gesture, effect}` | judge |
 | `summary.generated` | `{text}` | judge |
 | `safety.flag` | `{kind, summary}` | judge |
@@ -73,6 +77,9 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `location.fix` | `{lat:number, lon:number, accuracy_m:number, speed:number\|null, heading:number\|null, ts:number}` | forwarded to backend RAM store ONLY while `location_enabled`; never written to DB or `events` |
 | `location.consent` | `{enabled:boolean, via:"voice"\|"gesture"\|"ui"}` | enables/disables location; audited in `events` without coords |
 | `alarm.action` | `{id:number, action:"snooze"\|"dismiss", minutes?:number}` | snoozes or dismisses an active ringing alarm |
+| `media.action` | `{action:"pause"\|"resume"\|"next"\|"volume_up"\|"volume_down"\|"close", id?:string, title?:string}` | syncs playback/ducking state |
+| `task.action` | `{id:number, action:"complete"\|"delete"}` | completes or deletes task from Dock tap |
+| `web.opened` | `{site:string}` | logs site open without storing personal query URLs |
 
 ## 5. RPC (agent → phone), via LiveKit RPC
 | Method | Payload → Response | Behaviour |
@@ -100,7 +107,11 @@ Care & Productivity tools:
 - Alarms (**ring audibly until stopped** while BAYMAX stays open in foreground): `set_alarm(time_iso_or_hhmm, label?, repeat?)`, `list_alarms()`, `cancel_alarm(id)`, `snooze_alarm(id?, minutes=5)`, `dismiss_alarm(id?)`.
 - Schedule: `add_event(title, starts_at, ends_at?, location?, remind_before_min?)`, `list_schedule(range:"today"|"tomorrow"|"week"|"date")`, `cancel_event(id)`.
 - Tasks: `add_task(title, due_at?, priority?)`, `list_tasks(filter:"open"|"today"|"overdue"|"done")`, `complete_task(id_or_title)`, `delete_task(id)`.
-- UI Control: `show_panel(panel:"alarms"|"schedule"|"tasks"|"water"|"none", ttl_s=8)`, `set_theme(theme:"night"|"light")`.
+- UI Control & Safe Media/Web:
+  - `show_panel(panel:"alarms"|"schedule"|"tasks"|"water"|"none", ttl_s=8)`, `set_theme(theme:"night"|"light")`, `control_dock(state:"open"|"closed"|"toggle")`.
+  - `open_site(site:"youtube"|"google"|"maps"|"wikipedia"|"gmail"|"calendar"|"custom_allowlisted", query?:str)` — disabled in guide mode; builds strictly allowlisted HTTPS URL templates; emits `web.pending` so next user tap opens tab (`rel=noopener`).
+  - `play_video(query:str)` — disabled in guide mode; searches YouTube Data API v3 (`videoEmbeddable=true`, `safeSearch=moderate`), reads top pick, emits `media.state` (IFrame plays only after user tap; if non-embeddable falls back to `web.pending`).
+  - `media_control(action:"pause"|"resume"|"next"|"volume_up"|"volume_down"|"close")` — voice playback control & audio ducking sync.
 
 ## 7. SQLite schema additions (`core/db.py`)
 `profile` adds:

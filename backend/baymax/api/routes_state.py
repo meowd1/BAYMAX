@@ -123,6 +123,7 @@ async def get_today_state(
     moods = list_moods_today(db_path, tz_name=cfg.baymax_tz)
     alarms = list_alarms(db_path, tz_name=cfg.baymax_tz)
     schedule = list_schedule(db_path, range_kind="today", tz_name=cfg.baymax_tz)
+    schedule_month = list_schedule(db_path, range_kind="month", tz_name=cfg.baymax_tz)
     tasks_open = list_tasks(db_path, filter_kind="open", tz_name=cfg.baymax_tz)
     tasks_done = list_tasks(db_path, filter_kind="done", tz_name=cfg.baymax_tz)
     summary = get_daily_summary(db_path, tz_name=cfg.baymax_tz)
@@ -144,6 +145,7 @@ async def get_today_state(
         "reminders": reminders,
         "alarms": alarms,
         "schedule": schedule,
+        "schedule_month": schedule_month,
         "tasks": [*tasks_open, *tasks_done[:10]],
         "memories": memories,
         "moods": moods,

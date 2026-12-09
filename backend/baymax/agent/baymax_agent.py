@@ -31,6 +31,8 @@ from baymax.vision.safety_filter import (
     sanitize_location_text,
     sanitize_vision_text,
 )
+from baymax.web.opener import UnsafeUrlError, build_safe_site_url
+from baymax.web.youtube import YouTubeClient, YouTubeSearchError
 
 logger = logging.getLogger("baymax.agent")
 
@@ -58,6 +60,11 @@ class BaymaxAgent(Agent):
         self._pending_memory_id: int | None = None
         self._pending_location_consent = False
         self._last_guide_alert_ts: float = 0.0
+        self._youtube = YouTubeClient(settings)
+        self._media_candidates: list[dict[str, Any]] = []
+        self._media_index: int = 0
+        self._media_volume: int = 75
+        self._warned_external_pause: bool = False
 
     @property
     def last_guide_alert_ts(self) -> float:
@@ -984,3 +991,158 @@ class BaymaxAgent(Agent):
             return {"theme": theme}
 
         return await self._run_tool("set_theme", {"theme": theme}, _impl)
+
+    @function_tool()
+    async def control_dock(self, state: Literal["open", "closed", "toggle"]) -> dict[str, Any]:
+        """Open, close, or toggle the Calendar Dock sidebar/drawer by voice."""
+
+        async def _impl() -> dict[str, Any]:
+            await self._events.emit("ui.dock", {"state": state}, persist=False)
+            return {"dock": state}
+
+        return await self._run_tool("control_dock", {"state": state}, _impl)
+
+    # ---- Safe Website Opening & YouTube Player (disabled in guide mode) ----
+
+    @function_tool()
+    async def open_site(
+        self,
+        site: Literal[
+            "youtube", "google", "maps", "wikipedia", "gmail", "calendar", "custom_allowlisted"
+        ],
+        query: str | None = None,
+    ) -> dict[str, Any]:
+        """Prepare a whitelisted HTTPS site open (requires user's next tap; never reads untrusted camera URLs; blocked in guide mode)."""
+
+        async def _impl() -> dict[str, Any]:
+            if self._guiding:
+                return {
+                    "declined_guide_mode": True,
+                    "message": (
+                        "I keep websites closed while guide mode is on so your focus stays on walking safely. "
+                        "Say stop guiding first and I can open it right away."
+                    ),
+                }
+            try:
+                target = build_safe_site_url(site, query, self._cfg)
+            except UnsafeUrlError as exc:
+                await self._events.emit(
+                    "safety.flag", {"kind": "unsafe_url_blocked", "summary": str(exc)}
+                )
+                return {"blocked": True, "reason": str(exc)}
+
+            expires_at = time.time() + 20.0
+            await self._events.emit(
+                "web.pending",
+                {
+                    "site": target.site,
+                    "label": target.label,
+                    "url": target.url,
+                    "expires_at": expires_at,
+                },
+                persist=False,
+            )
+            warn = ""
+            if not self._warned_external_pause:
+                self._warned_external_pause = True
+                warn = "I'll pause listening while you're on that page; come back to continue. "
+            return {
+                "pending": True,
+                "site": target.site,
+                "label": target.label,
+                "instruction": f"{warn}Tap anywhere on the screen to open {target.label}.",
+            }
+
+        return await self._run_tool("open_site", {"site": site, "query": query}, _impl)
+
+    @function_tool()
+    async def play_video(self, query: str) -> dict[str, Any]:
+        """Search embeddable safeSearch YouTube videos via YouTube Data API v3; starts only after user tap (disabled in guide mode)."""
+
+        async def _impl() -> dict[str, Any]:
+            if self._guiding:
+                return {
+                    "declined_guide_mode": True,
+                    "message": (
+                        "Music and video playback are paused while guide mode is active so your hearing stays free. "
+                        "Say stop guiding first whenever you want to play a video."
+                    ),
+                }
+            try:
+                candidates = await self._youtube.search_videos(query, max_results=3)
+            except YouTubeSearchError as exc:
+                return {"error": str(exc), "candidates": []}
+
+            if not candidates:
+                return {"error": f"I could not find an embeddable video for {query}.", "candidates": []}
+
+            self._media_candidates = [c.to_dict() for c in candidates]
+            self._media_index = 0
+            top = self._media_candidates[0]
+            await self._events.emit(
+                "media.state",
+                {
+                    "status": "idle",
+                    "id": top["id"],
+                    "title": top["title"],
+                    "channel": top["channel"],
+                    "duration": top["duration"],
+                    "volume": self._media_volume,
+                    "candidates": self._media_candidates,
+                },
+                persist=False,
+            )
+            return {
+                "selected": top,
+                "candidates": self._media_candidates,
+                "instruction": "Read the title clearly and invite the user to tap Play on the card (headphones recommended).",
+            }
+
+        return await self._run_tool("play_video", {"query": query}, _impl)
+
+    @function_tool()
+    async def media_control(
+        self,
+        action: Literal["pause", "resume", "next", "volume_up", "volume_down", "close"],
+    ) -> dict[str, Any]:
+        """Control YouTube playback (pause, resume, next, volume_up, volume_down, close); blocked on resume during guide mode."""
+
+        async def _impl() -> dict[str, Any]:
+            if self._guiding and action in {"resume", "next"}:
+                return {
+                    "declined_guide_mode": True,
+                    "message": "Playback stays paused during guide mode until you say stop guiding.",
+                }
+            if action == "close":
+                self._media_candidates = []
+                await self._events.emit("media.state", {"status": "closed"}, persist=False)
+                return {"status": "closed"}
+
+            if not self._media_candidates:
+                return {"error": "Nothing is queued to play right now."}
+
+            if action == "next":
+                self._media_index = (self._media_index + 1) % len(self._media_candidates)
+            elif action == "volume_up":
+                self._media_volume = min(100, self._media_volume + 15)
+            elif action == "volume_down":
+                self._media_volume = max(10, self._media_volume - 15)
+
+            cur = self._media_candidates[self._media_index]
+            next_status = "paused" if action == "pause" else "playing"
+            await self._events.emit(
+                "media.state",
+                {
+                    "status": next_status,
+                    "id": cur["id"],
+                    "title": cur["title"],
+                    "channel": cur["channel"],
+                    "duration": cur["duration"],
+                    "volume": self._media_volume,
+                    "candidates": self._media_candidates,
+                },
+                persist=False,
+            )
+            return {"status": next_status, "title": cur["title"], "volume": self._media_volume}
+
+        return await self._run_tool("media_control", {"action": action}, _impl)
