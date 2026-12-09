@@ -2,14 +2,23 @@
 
 import { Suspense, useRef } from "react";
 import { useSearchParams } from "next/navigation";
+import { CameraTile } from "@/components/CameraTile";
+import { GlassPanel } from "@/components/GlassPanel";
 import { KeyboardFallback } from "@/components/KeyboardFallback";
 import { Orb } from "@/components/Orb";
+import { AlarmsPanel } from "@/components/panels/AlarmsPanel";
+import { SchedulePanel } from "@/components/panels/SchedulePanel";
+import { TasksPanel } from "@/components/panels/TasksPanel";
+import type { AlarmItem, ScheduleItem, TaskItem } from "@/lib/protocol";
 import { useBaymax } from "@/lib/useBaymax";
+import { useTheme } from "@/lib/useTheme";
 
 function PhoneOrbSurface() {
   const params = useSearchParams();
   const room = params.get("room") ?? undefined;
   const pairCode = params.get("pair") ?? undefined;
+  const { theme, setTheme } = useTheme();
+  const auroraEnabled = (process.env.NEXT_PUBLIC_AURORA_ENABLED || "true").toLowerCase() !== "false";
 
   const {
     orbState,
@@ -19,14 +28,23 @@ function PhoneOrbSurface() {
     audioLevel,
     guiding,
     visionStreaming,
+    facing,
+    cameraStream,
+    isSendingFrame,
+    latestHazards,
     locationEnabled,
     blackScreen,
+    activePanel,
+    ringingAlarm,
     connect,
     disconnect,
     interrupt,
     sendText,
+    snoozeActiveAlarm,
+    dismissActiveAlarm,
+    closePanel,
     toggleBlackScreen,
-  } = useBaymax({ room, pairCode });
+  } = useBaymax({ room, pairCode, onThemeChange: setTheme });
 
   const pressTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
@@ -37,7 +55,11 @@ function PhoneOrbSurface() {
     if (connection === "connected") {
       pressTimerRef.current = window.setTimeout(() => {
         longPressedRef.current = true;
-        void disconnect(true);
+        if (ringingAlarm) {
+          void dismissActiveAlarm();
+        } else {
+          void disconnect(true);
+        }
       }, 600);
     }
   };
@@ -51,6 +73,13 @@ function PhoneOrbSurface() {
 
   const handleActivate = () => {
     if (longPressedRef.current) return;
+    if (ringingAlarm) {
+      void snoozeActiveAlarm(5);
+      return;
+    }
+    if (activePanel && activePanel.panel !== "none") {
+      closePanel();
+    }
     const now = Date.now();
     if (connection === "connected" && now - lastTapRef.current < 300) {
       toggleBlackScreen();
@@ -89,13 +118,14 @@ function PhoneOrbSurface() {
           handleActivate();
         }
       }}
+      style={{ background: blackScreen ? "#000000" : "var(--background)" }}
       className={`relative flex min-h-dvh w-full cursor-pointer flex-col items-center justify-center overflow-hidden select-none transition-colors duration-300 ${
-        blackScreen ? "bg-black text-neutral-500" : "bg-[#FAFAF8] text-[#171717]"
+        blackScreen ? "text-neutral-500" : "text-[var(--foreground)]"
       }`}
     >
       {blackScreen ? (
         <div className="flex flex-col items-center justify-center px-6 text-center">
-          <p className="text-xs tracking-wide text-neutral-600">
+          <p className="text-xs tracking-wide text-neutral-500">
             Power-save mode{guiding ? " · Guiding active" : ""} · Double-tap to show orb
           </p>
         </div>
@@ -107,17 +137,21 @@ function PhoneOrbSurface() {
             audioLevel={audioLevel}
             seeing={visionStreaming}
             guiding={guiding}
+            blackScreen={blackScreen}
+            alarmRinging={Boolean(ringingAlarm)}
+            theme={theme}
+            auroraEnabled={auroraEnabled}
           />
           <p
             aria-live="polite"
-            className="mt-7 min-h-7 max-w-[85vw] px-4 text-center text-[17px] leading-snug text-[#555555] transition-opacity duration-300"
+            className="mt-7 min-h-7 max-w-[85vw] px-4 text-center text-[17px] leading-snug text-[var(--caption-color)] transition-opacity duration-300"
           >
             {caption}
           </p>
         </div>
       )}
 
-      {/* Power-save OLED toggle (accessible >=44x44px touch target) */}
+      {/* Power-save OLED toggle (accessible >=48x48px touch target) */}
       {connection === "connected" && (
         <button
           type="button"
@@ -127,10 +161,10 @@ function PhoneOrbSurface() {
           }}
           onPointerDown={(e) => e.stopPropagation()}
           aria-label={blackScreen ? "Show orb screen" : "Switch to black power-save screen"}
-          className={`fixed bottom-4 left-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border transition ${
+          className={`fixed bottom-4 left-4 z-30 flex h-12 w-12 items-center justify-center rounded-full transition ${
             blackScreen
-              ? "border-neutral-800 bg-neutral-950 text-neutral-400"
-              : "border-neutral-300/80 bg-white/80 text-neutral-600 shadow-sm backdrop-blur"
+              ? "border border-neutral-800 bg-neutral-950 text-neutral-400"
+              : "baymax-glass text-[var(--foreground)]"
           }`}
         >
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -140,13 +174,62 @@ function PhoneOrbSurface() {
       )}
 
       <KeyboardFallback disabled={connection !== "connected"} onSend={sendText} />
+
+      <CameraTile
+        stream={cameraStream}
+        streaming={visionStreaming}
+        facing={facing}
+        blackScreen={blackScreen}
+        guiding={guiding}
+        isSendingFrame={isSendingFrame}
+        hazards={latestHazards}
+      />
+
+      {activePanel && activePanel.panel !== "none" && !blackScreen && (
+        <GlassPanel
+          panel={activePanel.panel}
+          title={
+            activePanel.panel === "alarms"
+              ? "Alarms"
+              : activePanel.panel === "schedule"
+                ? "Today's Schedule"
+                : activePanel.panel === "tasks"
+                  ? "Tasks"
+                  : "Hydration"
+          }
+          ttlSeconds={activePanel.ttl_s || Number(process.env.NEXT_PUBLIC_PANEL_DEFAULT_TTL_SECONDS || 8)}
+          onClose={closePanel}
+        >
+          {activePanel.panel === "alarms" && (
+            <AlarmsPanel alarms={(activePanel.items as AlarmItem[]) ?? []} variant="sheet" />
+          )}
+          {activePanel.panel === "schedule" && (
+            <SchedulePanel items={(activePanel.items as ScheduleItem[]) ?? []} variant="sheet" />
+          )}
+          {activePanel.panel === "tasks" && (
+            <TasksPanel tasks={(activePanel.items as TaskItem[]) ?? []} variant="sheet" />
+          )}
+          {activePanel.panel === "water" && (
+            <div className="text-sm">
+              <div className="font-mono text-lg font-semibold">
+                {String((activePanel.items as { total_ml?: number })?.total_ml ?? 0)} /{" "}
+                {String((activePanel.items as { goal_ml?: number })?.goal_ml ?? 2000)} ml
+              </div>
+              <p className="mt-1 text-xs text-[var(--muted-color)]">
+                Remaining:{" "}
+                {String((activePanel.items as { remaining_ml?: number })?.remaining_ml ?? 0)} ml
+              </p>
+            </div>
+          )}
+        </GlassPanel>
+      )}
     </main>
   );
 }
 
 export default function HomePage() {
   return (
-    <Suspense fallback={<main className="min-h-dvh w-full bg-[#FAFAF8]" />}>
+    <Suspense fallback={<main className="min-h-dvh w-full bg-[var(--bg-solid)]" />}>
       <PhoneOrbSurface />
     </Suspense>
   );

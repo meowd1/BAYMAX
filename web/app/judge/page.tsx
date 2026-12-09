@@ -8,6 +8,9 @@ import { Latency } from "@/components/judge/Latency";
 import { PairingQR } from "@/components/judge/PairingQR";
 import { SeenFrame } from "@/components/judge/SeenFrame";
 import { TodayState } from "@/components/judge/TodayState";
+import { AlarmsPanel } from "@/components/panels/AlarmsPanel";
+import { SchedulePanel } from "@/components/panels/SchedulePanel";
+import { TasksPanel } from "@/components/panels/TasksPanel";
 import { buildWsUrl, createSession, getTodayState } from "@/lib/api";
 import type {
   GuideAlert,
@@ -38,6 +41,7 @@ export default function JudgePage() {
   const [guideState, setGuideState] = useState<GuideState>({ active: false, degraded: false });
   const [analysis, setAnalysis] = useState<VisionAnalysisSnapshot | null>(null);
   const [alerts, setAlerts] = useState<GuideAlert[]>([]);
+  const [phoneTheme, setPhoneTheme] = useState<"night" | "light">("night");
 
   const lkRoomRef = useRef<Room | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -169,9 +173,18 @@ export default function JudgePage() {
             env.type === "reminder.updated" ||
             env.type === "memory.saved" ||
             env.type === "mood.logged" ||
-            env.type === "location.state"
+            env.type === "location.state" ||
+            env.type === "alarm.created" ||
+            env.type === "alarm.ringing" ||
+            env.type === "alarm.snoozed" ||
+            env.type === "alarm.dismissed" ||
+            env.type === "alarm.cancelled" ||
+            env.type === "schedule.updated" ||
+            env.type === "task.updated"
           ) {
             void refreshState(sess.room);
+          } else if (env.type === "ui.theme") {
+            setPhoneTheme(env.data.theme === "light" ? "light" : "night");
           } else if (env.type === "vision.analysis") {
             setAnalysis(env.data as unknown as VisionAnalysisSnapshot);
           } else if (env.type === "guide.state") {
@@ -235,6 +248,16 @@ export default function JudgePage() {
             <div className="mt-4 text-xs font-medium uppercase tracking-wider text-neutral-500">
               Orb state: <span className="text-neutral-900">{orbState}</span>
             </div>
+            <div className="mt-2 flex items-center gap-2 text-[11px] text-neutral-500">
+              <span>Theme: {phoneTheme}</span>
+              <span>·</span>
+              <span>
+                Aurora:{" "}
+                {orbState === "speaking" || orbState === "listening" || orbState === "thinking"
+                  ? "active"
+                  : "calm"}
+              </span>
+            </div>
           </div>
           <Latency samplesMs={latencyMs} lastGesture={lastGesture} />
           <PairingQR
@@ -255,6 +278,26 @@ export default function JudgePage() {
           />
           <Feed transcripts={transcripts} toolCalls={toolCalls} />
           <TodayState state={todayState} />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <section className="rounded-xl border border-neutral-200 bg-white p-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                Alarms ({todayState?.alarms?.length ?? 0})
+              </h3>
+              <AlarmsPanel alarms={todayState?.alarms ?? []} variant="judge" />
+            </section>
+            <section className="rounded-xl border border-neutral-200 bg-white p-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                Today&apos;s Schedule ({todayState?.schedule?.length ?? 0})
+              </h3>
+              <SchedulePanel items={todayState?.schedule ?? []} variant="judge" />
+            </section>
+            <section className="rounded-xl border border-neutral-200 bg-white p-4">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                Tasks ({todayState?.tasks?.length ?? 0})
+              </h3>
+              <TasksPanel tasks={todayState?.tasks ?? []} variant="judge" />
+            </section>
+          </div>
         </div>
       </main>
 

@@ -76,6 +76,7 @@ async def handle_guardian_alert(
     session: AgentSession,
     events: EventPublisher,
     now: float | None = None,
+    agent: BaymaxAgent | None = None,
 ) -> bool:
     """Process one alert/quota message from /ws/agent. Returns True if acted on."""
     msg_type = payload.get("type", "guide.alert")
@@ -99,6 +100,9 @@ async def handle_guardian_alert(
     urgency = str(payload.get("urgency", "info"))
     raw_text = str(payload.get("text", "")).strip()
     safe_text, _ = sanitize_vision_text(raw_text)
+
+    if agent is not None and urgency in {"caution", "stop"}:
+        agent.mark_guide_alert()
 
     await events.emit(
         "guide.alert",
@@ -130,6 +134,7 @@ async def _run_agent_ws_listener(
     room_name: str,
     session: AgentSession,
     events: EventPublisher,
+    agent: BaymaxAgent | None = None,
 ) -> None:
     """Connect to FastAPI /ws/agent?room=&secret= with automatic reconnect."""
     base = cfg.backend_url.rstrip("/").replace("http://", "ws://").replace("https://", "wss://")
@@ -144,7 +149,7 @@ async def _run_agent_ws_listener(
                     if msg.type == aiohttp.WSMsgType.TEXT:
                         payload = json.loads(msg.data)
                         await handle_guardian_alert(
-                            payload, session=session, events=events
+                            payload, session=session, events=events, agent=agent
                         )
                     elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                         break
@@ -215,6 +220,15 @@ async def _handle_client_message(
     elif mtype == "location.consent":
         if not bool(data.get("enabled")):
             await agent.location_off()
+    elif mtype == "alarm.action":
+        action = str(data.get("action", "")).lower()
+        aid = data.get("id")
+        alarm_id = int(aid) if aid is not None else None
+        if action == "snooze":
+            mins = int(data.get("minutes", 5))
+            await agent.snooze_alarm(id=alarm_id, minutes=mins)
+        elif action == "dismiss":
+            await agent.dismiss_alarm(id=alarm_id)
     elif mtype == "client.rest":
         await events.emit("session.ended", {"reason": "client_rest"})
         session.shutdown()
@@ -388,10 +402,21 @@ async def entrypoint(ctx: JobContext) -> None:
             logger.debug("Initial location.set sync skipped: %s", exc)
 
     reminders_task = asyncio.create_task(
-        run_reminders_loop(db_path=db_path, session=session, events=events)
+        run_reminders_loop(
+            db_path=db_path,
+            session=session,
+            events=events,
+            tz_name=cfg.baymax_tz,
+            alarm_max_ring_seconds=cfg.alarm_max_ring_seconds,
+            alarm_max_auto_snoozes=cfg.alarm_max_auto_snoozes,
+            is_guiding=lambda: agent.guiding,
+            is_guide_alert_active=lambda: (time.time() - agent.last_guide_alert_ts) < 8.0,
+        )
     )
     ws_task = asyncio.create_task(
-        _run_agent_ws_listener(cfg=cfg, room_name=room_name, session=session, events=events)
+        _run_agent_ws_listener(
+            cfg=cfg, room_name=room_name, session=session, events=events, agent=agent
+        )
     )
 
     try:

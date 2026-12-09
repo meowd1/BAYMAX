@@ -8,7 +8,7 @@ Built for the **Human-AI Interaction** challenge: *rethink the interface between
 ## Two surfaces, one BAYMAX
 | Surface | Route | Purpose |
 |---|---|---|
-| **Android Phone (primary product)** | `/` | Full-screen orb + optional black power-save screen. Voice, wearable camera, heading, haptics, consent-based location. |
+| **Android Phone (primary product)** | `/` | Full-screen Night/Light Aurora orb, auto-hiding glass sheets (Alarms, Schedule, Tasks), top-right glass camera tile while streaming, optional black power-save screen. Voice, wearable camera, heading, haptics, consent-based location. |
 | **Laptop (behind the glass)** | `/judge` | Observer-only. Mirrors the orb and shows live transcript, tool calls, today's state, vision thumbnail/alerts, latency, pairing QR. |
 
 ## What it does
@@ -16,7 +16,8 @@ Built for the **Human-AI Interaction** challenge: *rethink the interface between
 - **Vision** — "what is this?", "read this label", "what's on my plate?", indoor obstacle guiding (`start_guiding`), and advisory-only crossing descriptions (`assess_crossing`).
 - **Location & Weather (consent-first)** — "where am I?", "what pharmacy is nearby?", and context-aware suggestions (OpenStreetMap Nominatim/Overpass + Open-Meteo).
 - **Gesture** — raised palm = stop talking, thumbs-up = yes, wave = wake.
-- **Care tools by voice** — water tracking, reminders, emotional check-ins, daily summary, consent-based memory.
+- **Care & productivity tools by voice** — water tracking, reminders (spoken nudge), **foreground alarms** (rising WebAudio chime + vibrate + snooze/dismiss by voice, tap, or gesture), schedule events with overlap warnings, prioritized tasks, emotional check-ins, daily summary, consent-based memory, and voice dark/light theme switching.
+  > **Alarm honesty:** Alarms ring **only while BAYMAX stays open in the foreground** — keep BAYMAX open and plugged in for alarms to ring.
 
 ## Android Chrome Setup (Primary Device)
 1. **Use HTTPS:** Expose the local web+WS proxy via `cloudflared tunnel --url http://localhost:3000` (or deploy with persistent backend).

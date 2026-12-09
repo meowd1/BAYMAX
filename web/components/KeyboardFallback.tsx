@@ -37,7 +37,7 @@ export function KeyboardFallback({ disabled, onSend }: KeyboardFallbackProps) {
             aria-label="Type a message to BAYMAX"
             autoFocus
             disabled={disabled}
-            className="h-11 w-60 rounded-full border border-neutral-300 bg-white/95 px-4 text-sm text-neutral-800 shadow-sm outline-none focus:border-neutral-500"
+            className="baymax-glass h-12 w-60 rounded-full px-4 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-color)] outline-none focus:ring-2 focus:ring-[var(--aurora-teal)]"
           />
         </form>
       )}
@@ -45,7 +45,7 @@ export function KeyboardFallback({ disabled, onSend }: KeyboardFallbackProps) {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={open ? "Close text input" : "Open text input"}
-        className="flex h-11 w-11 items-center justify-center rounded-full border border-neutral-300/80 bg-white/80 text-neutral-600 shadow-sm backdrop-blur transition hover:bg-white"
+        className="baymax-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--foreground)] transition hover:opacity-90"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
           <rect x="3" y="6" width="18" height="12" rx="2" />

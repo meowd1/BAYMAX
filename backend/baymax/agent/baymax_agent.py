@@ -15,11 +15,14 @@ from livekit.agents import Agent, function_tool
 
 from baymax.agent.events import EventPublisher
 from baymax.config import Settings
+from baymax.core import alarms as core_alarms
 from baymax.core import memory as core_memory
 from baymax.core import mood as core_mood
 from baymax.core import profile as core_profile
 from baymax.core import reminders as core_reminders
+from baymax.core import schedule as core_schedule
 from baymax.core import summary as core_summary
+from baymax.core import tasks as core_tasks
 from baymax.core import water as core_water
 from baymax.vision.safety_filter import (
     CROSSING_LIMITATION,
@@ -54,6 +57,14 @@ class BaymaxAgent(Agent):
         self._guiding = False
         self._pending_memory_id: int | None = None
         self._pending_location_consent = False
+        self._last_guide_alert_ts: float = 0.0
+
+    @property
+    def last_guide_alert_ts(self) -> float:
+        return self._last_guide_alert_ts
+
+    def mark_guide_alert(self) -> None:
+        self._last_guide_alert_ts = time.time()
 
     @property
     def guiding(self) -> bool:
@@ -679,3 +690,297 @@ class BaymaxAgent(Agent):
             return {"flagged": True, "kind": kind}
 
         return await self._run_tool("flag_emergency", {"kind": kind, "summary": summary}, _impl)
+
+    # ---- Alarms (audible ring until stopped while open in foreground) ----
+
+    @function_tool()
+    async def set_alarm(
+        self,
+        time_iso_or_hhmm: str,
+        label: str | None = None,
+        repeat: str = "none",
+    ) -> dict[str, Any]:
+        """Create an ALARM (rings audibly until stopped while BAYMAX stays open in foreground; use set_reminder for a gentle spoken nudge). Repeat: none, daily, weekdays, weekends, or days:MON,TUE."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_alarms.set_alarm(
+                self._cfg.resolved_db_path,
+                time_iso_or_hhmm=time_iso_or_hhmm,
+                label=label,
+                repeat=repeat,
+                tz_name=self._cfg.baymax_tz,
+            )
+            await self._events.emit("alarm.created", res)
+            alarms = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+            await self._events.emit(
+                "panel.show",
+                {"panel": "alarms", "items": alarms, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            res["note"] = "Keep BAYMAX open and plugged in for alarms to ring."
+            return res
+
+        return await self._run_tool(
+            "set_alarm",
+            {"time_iso_or_hhmm": time_iso_or_hhmm, "label": label, "repeat": repeat},
+            _impl,
+        )
+
+    @function_tool()
+    async def list_alarms(self) -> list[dict[str, Any]]:
+        """List active, ringing, and snoozed foreground alarms."""
+
+        async def _impl() -> list[dict[str, Any]]:
+            return core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+
+        return await self._run_tool("list_alarms", {}, _impl)
+
+    @function_tool()
+    async def cancel_alarm(self, id: int) -> dict[str, Any]:
+        """Cancel a scheduled alarm by id."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_alarms.cancel_alarm(
+                self._cfg.resolved_db_path, alarm_id=id, tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit("alarm.cancelled", res)
+            alarms = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+            await self._events.emit(
+                "panel.show",
+                {"panel": "alarms", "items": alarms, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            return res
+
+        return await self._run_tool("cancel_alarm", {"id": id}, _impl)
+
+    @function_tool()
+    async def snooze_alarm(self, id: int | None = None, minutes: int = 5) -> dict[str, Any]:
+        """Snooze a ringing or active alarm (defaults to latest ringing alarm and 5 minutes)."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_alarms.snooze_alarm(
+                self._cfg.resolved_db_path,
+                alarm_id=id,
+                minutes=minutes,
+                max_auto_snoozes=self._cfg.alarm_max_auto_snoozes,
+                tz_name=self._cfg.baymax_tz,
+            )
+            await self._events.emit("alarm.snoozed", res)
+            return res
+
+        return await self._run_tool("snooze_alarm", {"id": id, "minutes": minutes}, _impl)
+
+    @function_tool()
+    async def dismiss_alarm(self, id: int | None = None) -> dict[str, Any]:
+        """Stop/dismiss a ringing or snoozed alarm (reschedules next occurrence if repeating)."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_alarms.dismiss_alarm(
+                self._cfg.resolved_db_path, alarm_id=id, tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit("alarm.dismissed", res)
+            return res
+
+        return await self._run_tool("dismiss_alarm", {"id": id}, _impl)
+
+    # ---- Schedule tools ----
+
+    @function_tool()
+    async def add_event(
+        self,
+        title: str,
+        starts_at: str,
+        ends_at: str | None = None,
+        location: str | None = None,
+        remind_before_min: int = 15,
+    ) -> dict[str, Any]:
+        """Add a calendar event to the schedule and report any overlapping active events."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_schedule.add_event(
+                self._cfg.resolved_db_path,
+                title=title,
+                starts_at=starts_at,
+                ends_at=ends_at,
+                location=location,
+                remind_before_min=remind_before_min,
+                tz_name=self._cfg.baymax_tz,
+            )
+            await self._events.emit("schedule.updated", {"action": "created", "item": res})
+            items = core_schedule.list_schedule(
+                self._cfg.resolved_db_path, range_kind="today", tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit(
+                "panel.show",
+                {"panel": "schedule", "items": items, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            return res
+
+        return await self._run_tool(
+            "add_event",
+            {"title": title, "starts_at": starts_at, "ends_at": ends_at, "location": location},
+            _impl,
+        )
+
+    @function_tool()
+    async def list_schedule(
+        self, range: Literal["today", "tomorrow", "week", "date"] = "today"
+    ) -> list[dict[str, Any]]:
+        """List active schedule events for today, tomorrow, week, or YYYY-MM-DD date."""
+
+        async def _impl() -> list[dict[str, Any]]:
+            return core_schedule.list_schedule(
+                self._cfg.resolved_db_path, range_kind=range, tz_name=self._cfg.baymax_tz
+            )
+
+        return await self._run_tool("list_schedule", {"range": range}, _impl)
+
+    @function_tool()
+    async def cancel_event(self, id: int) -> dict[str, Any]:
+        """Cancel a scheduled calendar event by id."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_schedule.cancel_event(
+                self._cfg.resolved_db_path, event_id=id, tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit("schedule.updated", {"action": "cancelled", "item": res})
+            items = core_schedule.list_schedule(
+                self._cfg.resolved_db_path, range_kind="today", tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit(
+                "panel.show",
+                {"panel": "schedule", "items": items, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            return res
+
+        return await self._run_tool("cancel_event", {"id": id}, _impl)
+
+    # ---- Tasks tools ----
+
+    @function_tool()
+    async def add_task(
+        self,
+        title: str,
+        due_at: str | None = None,
+        priority: Literal["low", "normal", "high"] = "normal",
+    ) -> dict[str, Any]:
+        """Add an open to-do task with optional due_at and priority (low, normal, high)."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_tasks.add_task(
+                self._cfg.resolved_db_path,
+                title=title,
+                due_at=due_at,
+                priority=priority,
+                tz_name=self._cfg.baymax_tz,
+            )
+            await self._events.emit("task.updated", {"action": "created", "item": res})
+            items = core_tasks.list_tasks(
+                self._cfg.resolved_db_path, filter_kind="open", tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit(
+                "panel.show",
+                {"panel": "tasks", "items": items, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            return res
+
+        return await self._run_tool(
+            "add_task", {"title": title, "due_at": due_at, "priority": priority}, _impl
+        )
+
+    @function_tool()
+    async def list_tasks(
+        self, filter: Literal["open", "today", "overdue", "done"] = "open"
+    ) -> list[dict[str, Any]]:
+        """List tasks (open, today, overdue, or done), ordered overdue -> due today -> high priority."""
+
+        async def _impl() -> list[dict[str, Any]]:
+            return core_tasks.list_tasks(
+                self._cfg.resolved_db_path, filter_kind=filter, tz_name=self._cfg.baymax_tz
+            )
+
+        return await self._run_tool("list_tasks", {"filter": filter}, _impl)
+
+    @function_tool()
+    async def complete_task(self, id_or_title: str) -> dict[str, Any]:
+        """Mark an open task completed matching its numeric id or title substring."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_tasks.complete_task(
+                self._cfg.resolved_db_path, id_or_title=id_or_title, tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit("task.updated", {"action": "completed", "item": res})
+            items = core_tasks.list_tasks(
+                self._cfg.resolved_db_path, filter_kind="open", tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit(
+                "panel.show",
+                {"panel": "tasks", "items": items, "ttl_s": self._cfg.panel_default_ttl_seconds},
+                persist=False,
+            )
+            return res
+
+        return await self._run_tool("complete_task", {"id_or_title": id_or_title}, _impl)
+
+    @function_tool()
+    async def delete_task(self, id: int) -> dict[str, Any]:
+        """Delete a task by id."""
+
+        async def _impl() -> dict[str, Any]:
+            res = core_tasks.delete_task(
+                self._cfg.resolved_db_path, task_id=id, tz_name=self._cfg.baymax_tz
+            )
+            await self._events.emit("task.updated", {"action": "deleted", "item": res})
+            return res
+
+        return await self._run_tool("delete_task", {"id": id}, _impl)
+
+    # ---- Glass panel & theme UI tools ----
+
+    @function_tool()
+    async def show_panel(
+        self,
+        panel: Literal["alarms", "schedule", "tasks", "water", "none"],
+        ttl_s: int = 8,
+    ) -> dict[str, Any]:
+        """Display or close ('none') a translucent bottom sheet for alarms, schedule, tasks, or water."""
+
+        async def _impl() -> dict[str, Any]:
+            ttl = max(3, min(30, int(ttl_s)))
+            items: Any = []
+            if panel == "alarms":
+                items = core_alarms.list_alarms(self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz)
+            elif panel == "schedule":
+                items = core_schedule.list_schedule(
+                    self._cfg.resolved_db_path, range_kind="today", tz_name=self._cfg.baymax_tz
+                )
+            elif panel == "tasks":
+                items = core_tasks.list_tasks(
+                    self._cfg.resolved_db_path, filter_kind="open", tz_name=self._cfg.baymax_tz
+                )
+            elif panel == "water":
+                items = core_water.get_water_status(
+                    self._cfg.resolved_db_path, tz_name=self._cfg.baymax_tz
+                )
+            await self._events.emit(
+                "panel.show",
+                {"panel": panel, "items": items, "ttl_s": ttl},
+                persist=False,
+            )
+            return {"panel": panel, "count": len(items) if isinstance(items, list) else 1}
+
+        return await self._run_tool("show_panel", {"panel": panel, "ttl_s": ttl_s}, _impl)
+
+    @function_tool()
+    async def set_theme(self, theme: Literal["night", "light"]) -> dict[str, Any]:
+        """Switch UI theme between 'night' (dark mode) and 'light' (light mode)."""
+
+        async def _impl() -> dict[str, Any]:
+            await self._events.emit("ui.theme", {"theme": theme}, persist=False)
+            return {"theme": theme}
+
+        return await self._run_tool("set_theme", {"theme": theme}, _impl)

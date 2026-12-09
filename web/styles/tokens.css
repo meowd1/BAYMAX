@@ -1,0 +1,66 @@
+:root,
+[data-theme="night"] {
+  --bg-top: #0a1020;
+  --bg-bottom: #0e1c2e;
+  --background: linear-gradient(180deg, #0a1020 0%, #0e1c2e 100%);
+  --bg-solid: #0a1020;
+  --foreground: #eaf2ff;
+  --caption-color: #c8d9f0;
+  --muted-color: #93accf;
+
+  --aurora-teal: #2ee6c5;
+  --aurora-mint: #7cffd4;
+  --aurora-cyan: #35c8ff;
+  --aurora-blue: #4d7cff;
+  --aurora-violet: #8a7cff;
+
+  --glass-bg: rgba(255, 255, 255, 0.08);
+  --glass-bg-fallback: rgba(14, 24, 44, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-highlight: rgba(255, 255, 255, 0.24);
+  --glass-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  --glass-chip-bg: rgba(255, 255, 255, 0.12);
+  --glass-chip-text: #eaf2ff;
+  --orb-shadow: 0 28px 64px rgba(0, 0, 0, 0.45), 0 0 28px rgba(46, 230, 197, 0.12);
+}
+
+[data-theme="light"] {
+  --bg-top: #fafaf8;
+  --bg-bottom: #f3f3ef;
+  --background: linear-gradient(180deg, #fafaf8 0%, #f3f3ef 100%);
+  --bg-solid: #fafaf8;
+  --foreground: #171717;
+  --caption-color: #363d48;
+  --muted-color: #57606e;
+
+  --aurora-teal: #2ee6c5;
+  --aurora-mint: #7cffd4;
+  --aurora-cyan: #35c8ff;
+  --aurora-blue: #4d7cff;
+  --aurora-violet: #8a7cff;
+
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-bg-fallback: rgba(250, 250, 248, 0.96);
+  --glass-border: rgba(15, 23, 42, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 40px rgba(15, 23, 42, 0.12);
+  --glass-chip-bg: rgba(15, 23, 42, 0.08);
+  --glass-chip-text: #171717;
+  --orb-shadow: 0 30px 60px rgba(0, 0, 0, 0.08), 0 6px 14px rgba(0, 0, 0, 0.05);
+}
+
+.baymax-glass {
+  background: var(--glass-bg);
+  color: var(--foreground);
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .baymax-glass {
+    background: var(--glass-bg-fallback);
+  }
+}

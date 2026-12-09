@@ -1,7 +1,22 @@
 # 05 — UX and orb specification (Android-first accessibility)
 
 ## Design intent
-Calm, premium, minimal, **Android Chrome accessibility-first**. A white orb with two black oval eyes on `#FAFAF8` — plus an optional **black OLED power-save screen** (`#000000`) where touch anywhere stays active and the screen remains ON. Original design only: **no line between the eyes, no chest port, no character silhouette.**
+Calm, premium, minimal, **Android Chrome accessibility-first**. Original design only: **no line between the eyes, no chest port, no character silhouette.**
+- **Themes (`night` default, `light` switchable):**
+  - `night` (default): soft vertical gradient `#0A1020 → #0E1C2E`, text `#EAF2FF`, glass `rgba(255,255,255,0.08)` with `1px rgba(255,255,255,0.18)` border, inner top highlight, and shadow `0 10px 40px rgba(0,0,0,0.35)`.
+  - `light`: `#FAFAF8` canvas, text `#171717`, glass `rgba(255,255,255,0.55)` with soft border.
+  - Both use `backdrop-filter: blur(18px) saturate(140%)` (with `-webkit-` prefix), `20–24px` radius, WCAG AA text contrast, and `@supports not (backdrop-filter: blur(1px))` opaque fallback. Switchable by voice (`"dark mode"` / `"light mode"`), persisted in `localStorage`.
+  - Plus an optional **black OLED power-save screen** (`#000000`) where touch anywhere stays active and the screen remains ON.
+
+## Aurora Around the Orb (`components/Aurora.tsx`)
+- 4 layered CSS gradient curtains (`#2EE6C5` teal, `#7CFFD4` mint, `#35C8FF` cyan, `#4D7CFF` blue, faint `#8A7CFF` violet) using `mask-image` fades, `transform`/`opacity` only, `12–25s` drift loops, `mix-blend-mode: screen` (`night`) / `soft-light` (`light`), `contain: paint`.
+- **State behaviour:** `speaking` = full audio-reactive aurora; `listening` = faint teal ring reacting to mic EMA; `thinking` = cool-blue shimmer; `seeing` = slim cyan ring; `idle`/`resting`/`disconnected` = off/barely visible; safety/error keep amber/coral meaning.
+- **Android 50 fps guard:** No large `filter: blur()`. Pauses when `document.hidden`; auto-degrades to single soft glow if average frame time exceeds `24 ms` for `2 s`. Disabled in power-save/guide mode and `prefers-reduced-motion` (static soft glow).
+
+## Foreground Alarms, Glass Sheets & Camera Tile
+- **Foreground Alarms:** On `alarm.ringing`, plays WebAudio synthesized rising chime ramp (`~20 s`), distinct vibration, Wake Lock, amber/aurora pulse. Snooze (`5 min`) by single tap, voice `"snooze"`, or palm gesture; dismiss by long-press (`600 ms`), thumbs-up, or voice `"stop"`. Auto-snoozes after `2 min` (`max 3`). Honest copy: alarms ring **only while BAYMAX stays open in the foreground**.
+- **Glass Bottom Sheets (`GlassPanel.tsx`, `<=45vh`):** Auto-hiding (`ttl_s = 8s`, pause on touch, close via swipe-down/tap-outside/voice `"close"`) for `alarms`, `schedule`, `tasks`, and `water`. `aria-live="polite"`, never covers orb tap target or camera tile. Persistently mirrored on `/judge`.
+- **Glass Camera Tile (`CameraTile.tsx`):** `88×120 px` top-right translucent preview from the same `useFrameStream` `MediaStream` (visible ONLY while camera streams, hides in power-save). Tap to expand (`60%` width, overlays hazard clock markers); long-press to hide while streaming continues. Front camera preview mirrored only.
 
 ## Layout & Android Accessibility
 - **Primary device:** Android phone in Chrome over HTTPS (`cloudflared` or single-origin deployment).

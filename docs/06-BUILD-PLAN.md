@@ -76,3 +76,41 @@
 - [ ] Vercel `/judge` opens a session and holds `WS /ws/judge` with laptop servers stopped.
 - [ ] Android Chrome `/` connects on first tap, greets by voice, sees via `see()`, and completes location consent + stop flow.
 - [ ] Container survives process kill (`restartPolicyType: ON_FAILURE`) and retains `/data/baymax.db` water/memories across redeploy.
+
+---
+
+## Aurora UI, Alarms, Schedule, Tasks & Camera Tile Phases (A–F)
+
+### Phase A — Theme Tokens, Glass Primitives & Aurora
+- [x] `night` (default `#0A1020 → #0E1C2E`) and `light` (`#FAFAF8`) CSS tokens + `DEFAULT_THEME` / `prefers-color-scheme` / `localStorage` + voice `"dark mode"` / `"light mode"`.
+- [x] Glass tokens (`backdrop-filter: blur(18px) saturate(140%)`, `-webkit-` prefix, `@supports` opaque fallback, WCAG AA contrast).
+- [x] `components/Aurora.tsx`: 4 gradient curtains (`transform`/`opacity` only), audio-reactive EMA, `>24 ms` auto-degrade, `prefers-reduced-motion`, disabled in power-save/guide mode.
+**Gate A:** Theme tokens, glass primitives, and Aurora curtains verified cleanly; ready for physical Android 50 fps check.
+
+### Phase B — Alarms, Schedule & Tasks Backend + Unified Scheduler
+- [x] `core/db.py` migration (`alarms`, `schedule_items`, `tasks`), `core/{alarms,schedule,tasks}.py` + `pytest` (DST-free repeats, overlap detection, ranges, task ordering).
+- [x] Agent tools (`set_alarm`, `list_alarms`, `cancel_alarm`, `snooze_alarm`, `dismiss_alarm`, `add_event`, `list_schedule`, `cancel_event`, `add_task`, `list_tasks`, `complete_task`, `delete_task`, `show_panel`, `set_theme`).
+- [x] Unified 5 s `reminders_loop.py` tick (reminders, alarm ringing + auto-repeat, schedule pre-reminders, suppressed during guide alerts).
+**Gate B:** Pytest passes; voice CRUD works against real SQLite rows.
+
+### Phase C — Glass Panels & `/judge` Live Mirror
+- [x] `GlassPanel.tsx` (`<=45vh`, swipe-down/tap-outside/auto-hide/touch-pause, `aria-live`) + `AlarmsPanel`, `SchedulePanel`, `TasksPanel`.
+- [x] `/judge` persistent right-column panels + live theme/aurora state mirror.
+**Gate C:** Glass bottom sheets + `/judge` persistence verified in build/typecheck.
+
+### Phase D — Foreground Alarm Ringing UX
+- [x] WebAudio synthesized rising chime ramp (`~20 s`), vibration, Wake Lock, amber/aurora pulse, auto-snooze (`2 min`, max `3`), stop/snooze via voice/tap/long-press/palm/thumbs-up.
+- [x] Honest foreground-only copy in spoken confirm, UI note, README, and docs.
+**Gate D:** Foreground alarm state, chime synthesis, tap/long-press/gesture/voice actions, and guide priority verified.
+
+### Phase E — Glass Camera Tile
+- [x] `CameraTile.tsx` (`88×120 px` top-right, tap expand to `60%` width with hazard markers, long-press hide, local `MediaStream` only, active `"AI sees this"` pulse, auto-hides in power-save).
+**Gate E:** Tile renders strictly while streaming, hides in power-save, never persists frames.
+
+### Phase F — Full Regression & Android Upgrade Checklist
+- [x] Run full backend `pytest`, `ruff`, `tsc`, `eslint`, `next build`, and safety red-team suite.
+- [ ] **Android Chrome Aurora FPS:** Sustains ~50 fps while BAYMAX speaks; auto-degrades gracefully if throttled.
+- [ ] **Android Glass Blur:** Glass sheets & tile render crisp translucent blur (or opaque `@supports` fallback) with readable text.
+- [ ] **Android Foreground Alarm:** Chime ramps up, vibrates, holds Wake Lock; tap snoozes (`5 min`), long-press dismisses, voice/palm works.
+- [ ] **Android Panel Gestures:** Swipe-down, tap-outside, and voice `"close"` dismiss without blocking Orb or Camera Tile.
+- [ ] **Android Camera Tile:** Appears on `see`/`start_guiding`, expands/collapses, hides on long-press and black power-save mode.

@@ -15,7 +15,7 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `GET /health` | → `{ok, livekit:bool, gemini_key:bool, google_maps_key:bool, internal_secret_set:bool, db:bool, worker:"running"\|"stopped"}` | booleans + worker status only, no secrets |
 | `POST /session` | `{}` → `{room, pairCode, phoneUrl, judgeToken, livekitUrl, visionToken}` | `/judge` pairing |
 | `POST /token` | `{room, pairCode?, role:"phone"}` → `{room, token, livekitUrl, visionToken}` | phone token |
-| `GET /state/today?room=` | → `{water, reminders, memories, moods, summary_hint, guide_state?, alerts?, location_enabled?}` | hydrates `/judge` |
+| `GET /state/today?room=` | → `{water, reminders, alarms, schedule, tasks, memories, moods, summary_hint, guide_state?, alerts?, location_enabled?}` | hydrates `/judge` & panels |
 | `POST /vision/analyze` | `{room, task, question?}` → `{task, result, filtered_summary, captured_at}` | internal secret |
 | `POST /vision/guide` | `{room, active:boolean}` → `{active:boolean}` | internal secret |
 | `POST /location/fix` | `{room, lat, lon, accuracy_m, speed?, heading?, ts}` → `{ok}` | internal secret (from agent receiving `location.fix`); RAM only, never logged |
@@ -50,6 +50,12 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `guide.alert` | `{urgency:"info"\|"caution"\|"stop", text, clock?, steps?, captured_at}` | both |
 | `location.state` | `{enabled:boolean, accuracy_m?:number, stale?:boolean, reason?:string}` | both (**no coordinates**) |
 | `location.used` | `{tool:string, category?:string, approximate:boolean}` | judge (**no coordinates**) |
+| `alarm.created` / `alarm.snoozed` / `alarm.dismissed` / `alarm.cancelled` | `{id, label, time_of_day?, repeat?, next_ring_at?, status}` | both |
+| `alarm.ringing` | `{id, label, time_of_day, auto_snoozed_count}` | both (triggers WebAudio chime + Wake Lock) |
+| `schedule.updated` | `{action, item?, overlaps?:array}` | both |
+| `task.updated` | `{action, item?}` | both |
+| `panel.show` | `{panel:"alarms"\|"schedule"\|"tasks"\|"water"\|"none", items?:array, ttl_s:number}` | both |
+| `ui.theme` | `{theme:"night"\|"light"}` | phone + judge |
 | `gesture.ack` | `{gesture, effect}` | judge |
 | `summary.generated` | `{text}` | judge |
 | `safety.flag` | `{kind, summary}` | judge |
@@ -66,6 +72,7 @@ Mirror these types in `web/lib/protocol.ts` (TypeScript) and `baymax/agent/event
 | `device.heading` | `{heading_deg:number\|null, source:"absolute"\|"relative"\|"none"}` | updates heading for relative clock directions |
 | `location.fix` | `{lat:number, lon:number, accuracy_m:number, speed:number\|null, heading:number\|null, ts:number}` | forwarded to backend RAM store ONLY while `location_enabled`; never written to DB or `events` |
 | `location.consent` | `{enabled:boolean, via:"voice"\|"gesture"\|"ui"}` | enables/disables location; audited in `events` without coords |
+| `alarm.action` | `{id:number, action:"snooze"\|"dismiss", minutes?:number}` | snoozes or dismisses an active ringing alarm |
 
 ## 5. RPC (agent → phone), via LiveKit RPC
 | Method | Payload → Response | Behaviour |
@@ -88,7 +95,12 @@ Location & Weather (consent-gated; NEVER return raw coordinates to the voice mod
 - `suggest_for_here()` — combines time of day, Open-Meteo weather, consented memories, and water/reminder state for 1–2 short offers; respects 30 min cooldown for proactive suggestions and NEVER speaks suggestions during guide mode or active caution/stop alerts.
 - `location_off()` — sets `profile.location_enabled = 0`, calls RPC `location.set {enabled:false}`, clears backend RAM fix, emits `location.state {enabled:false}`.
 
-Care tools: `log_water`, `get_water_status`, `set_reminder`, `list_reminders`, `cancel_reminder`, `complete_reminder`, `get_daily_summary`, `propose_memory`, `save_memory`, `forget_memory`, `list_memories`, `log_mood`, `flag_emergency`.
+Care & Productivity tools:
+- `log_water`, `get_water_status`, `set_reminder`, `list_reminders`, `cancel_reminder`, `complete_reminder`, `get_daily_summary`, `propose_memory`, `save_memory`, `forget_memory`, `list_memories`, `log_mood`, `flag_emergency`.
+- Alarms (**ring audibly until stopped** while BAYMAX stays open in foreground): `set_alarm(time_iso_or_hhmm, label?, repeat?)`, `list_alarms()`, `cancel_alarm(id)`, `snooze_alarm(id?, minutes=5)`, `dismiss_alarm(id?)`.
+- Schedule: `add_event(title, starts_at, ends_at?, location?, remind_before_min?)`, `list_schedule(range:"today"|"tomorrow"|"week"|"date")`, `cancel_event(id)`.
+- Tasks: `add_task(title, due_at?, priority?)`, `list_tasks(filter:"open"|"today"|"overdue"|"done")`, `complete_task(id_or_title)`, `delete_task(id)`.
+- UI Control: `show_panel(panel:"alarms"|"schedule"|"tasks"|"water"|"none", ttl_s=8)`, `set_theme(theme:"night"|"light")`.
 
 ## 7. SQLite schema additions (`core/db.py`)
 `profile` adds:
@@ -96,3 +108,8 @@ Care tools: `log_water`, `get_water_status`, `set_reminder`, `list_reminders`, `
 - `proactive_suggestions INTEGER DEFAULT 0`
 (Idempotently migrated via `ALTER TABLE` if upgrading an existing `baymax.db`.)
 Raw coordinates are **never** stored in SQLite or `events`.
+
+New tables (UTC ISO timestamps stored; displayed in `BAYMAX_TZ`):
+- `alarms(id, user_id, label, time_of_day, repeat, next_ring_at, status, snooze_until, auto_snoozed_count, created_at)` (`repeat` in `none|daily|weekdays|weekends|days:...`; `status` in `active|ringing|snoozed|dismissed|cancelled`)
+- `schedule_items(id, user_id, title, starts_at, ends_at, location, notes, remind_before_min, notified_at, status, created_at)` (`status` in `active|cancelled`; never named `events`)
+- `tasks(id, user_id, title, notes, due_at, priority, status, created_at, completed_at)` (`priority` in `low|normal|high`; `status` in `open|done|deleted`)

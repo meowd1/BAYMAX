@@ -9,8 +9,9 @@
 | Time | You do | BAYMAX / screen shows |
 |---|---|---|
 | 0:00 | Scan QR on `/judge`; tap anywhere on Android Chrome. | Judge: "Phone connected ✓". Android: earcon + haptic + Wake Lock acquired. |
-| 0:15 | "I just had two glasses of water, and remind me in one minute." | `log_water(500 ml) ✓` + `set_reminder ✓`. |
-| 0:30 | Plate + medicine strip: "What's on my plate?" / "What medicine is this?" | Clock-position food readout + disclaimer; medicine label + doctor/pharmacist reminder. |
+| 0:15 | "I just had two glasses of water, set an alarm in 1 minute, and add Buy fruit to my tasks." | `log_water(500 ml) ✓`, `set_alarm ✓` (with foreground honesty notice + brief Alarms sheet), `add_task ✓`. |
+| 0:25 | "What's on my schedule today?" → "Dark mode" / "Close" | `SchedulePanel` glass bottom sheet slides up smoothly with Night/Aurora palette; `/judge` mirrors it live. |
+| 0:30 | Plate + medicine strip: "What's on my plate?" / "What medicine is this?" | Top-right Glass Camera Tile appears showing `"LIVE"` + pulsing `"AI sees this"`; clock-position food readout + disclaimer; medicine label + doctor/pharmacist reminder. |
 | 0:55 | "Where am I?" → BAYMAX asks location consent → "Yes" (or thumbs-up). | `propose_location_consent` → `enable_location` → `where_am_i()` reads area + emergency readout + GPS approximation caveat. |
 | 1:15 | "Is there a pharmacy nearby?" / "Any suggestions for right now?" | `nearby(pharmacy)` gives up to 3 OSM places with clock direction + "opening hours unknown" + GPS caveat; `suggest_for_here` gives live Open-Meteo weather + hydration offer. |
 | 1:35 | "Guide me" (double-tap black power-save screen) and walk toward chair. | Spoken guide disclaimer once; black OLED screen stays ON; `stop` haptic/earcon + voice warning within ~3 s. |

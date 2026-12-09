@@ -15,20 +15,30 @@ import { createPhoneToken } from "./api";
 import type {
   AgentState,
   GuideAlert,
+  HazardItem,
   LocationFixPayload,
   LocationSetRpcPayload,
   OrbOverlay,
   OrbVisualState,
+  PanelShowPayload,
   ProtocolEnvelope,
   UiPulseRpcPayload,
   VisionStreamRpcPayload,
 } from "./protocol";
+import { useAlarmAudio } from "./useAlarmAudio";
 import { useAudioLevel } from "./useAudioLevel";
 import { useDeviceHeading } from "./useDeviceHeading";
 import { useEarcons } from "./useEarcons";
 import { useFrameStream } from "./useFrameStream";
 import { type DetectedGesture, useGestures } from "./useGestures";
 import { useLocation } from "./useLocation";
+import type { BaymaxTheme } from "./useTheme";
+
+export interface RingingAlarmState {
+  id: number;
+  label: string;
+  time_of_day: string;
+}
 
 interface BaymaxReducerState {
   connection: "disconnected" | "connecting" | "connected" | "resting" | "error";
@@ -42,6 +52,9 @@ interface BaymaxReducerState {
   fps: number;
   blackScreen: boolean;
   errorMessage: string | null;
+  activePanel: PanelShowPayload | null;
+  ringingAlarm: RingingAlarmState | null;
+  latestHazards: HazardItem[];
 }
 
 type Action =
@@ -57,7 +70,10 @@ type Action =
   | { type: "ADD_OVERLAY"; overlay: OrbOverlay }
   | { type: "CLEAR_MEMORY_PENDING" }
   | { type: "PRUNE_OVERLAYS"; now: number }
-  | { type: "TOGGLE_BLACK_SCREEN"; value?: boolean };
+  | { type: "TOGGLE_BLACK_SCREEN"; value?: boolean }
+  | { type: "SHOW_PANEL"; panel: PanelShowPayload | null }
+  | { type: "ALARM_RINGING"; alarm: RingingAlarmState | null }
+  | { type: "HAZARDS"; hazards: HazardItem[] };
 
 const INITIAL_STATE: BaymaxReducerState = {
   connection: "disconnected",
@@ -71,6 +87,9 @@ const INITIAL_STATE: BaymaxReducerState = {
   fps: 1,
   blackScreen: false,
   errorMessage: null,
+  activePanel: null,
+  ringingAlarm: null,
+  latestHazards: [],
 };
 
 function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState {
@@ -155,6 +174,21 @@ function reducer(state: BaymaxReducerState, action: Action): BaymaxReducerState 
         ...state,
         blackScreen: action.value !== undefined ? action.value : !state.blackScreen,
       };
+    case "SHOW_PANEL":
+      return {
+        ...state,
+        activePanel: action.panel && action.panel.panel !== "none" ? action.panel : null,
+      };
+    case "ALARM_RINGING":
+      return {
+        ...state,
+        ringingAlarm: action.alarm,
+      };
+    case "HAZARDS":
+      return {
+        ...state,
+        latestHazards: action.hazards,
+      };
   }
 }
 
@@ -171,10 +205,15 @@ export function deriveOrbVisualState(st: BaymaxReducerState): OrbVisualState {
 export interface UseBaymaxOptions {
   room?: string;
   pairCode?: string;
+  onThemeChange?: (theme: BaymaxTheme) => void;
 }
 
-export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
+export function useBaymax({ room: initialRoom, pairCode, onThemeChange }: UseBaymaxOptions) {
   const [state, dispatch] = useReducer(reducer, INITIAL_STATE);
+  const onThemeChangeRef = useRef(onThemeChange);
+  useEffect(() => {
+    onThemeChangeRef.current = onThemeChange;
+  }, [onThemeChange]);
   const [roomName, setRoomName] = useState<string | null>(initialRoom ?? null);
   const [visionToken, setVisionToken] = useState<string | null>(null);
   const [gestureArmed, setGestureArmed] = useState(false);
@@ -375,7 +414,7 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     []
   );
 
-  const { streaming: frameStreaming } = useFrameStream({
+  const { streaming: frameStreaming, previewStream, isSendingFrame } = useFrameStream({
     room: roomName,
     visionToken,
     active: state.connection === "connected" && state.visionStreaming,
@@ -385,6 +424,8 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     onFallbackFrame: handleFallbackFrame,
     onError: handleFrameError,
   });
+
+  useAlarmAudio(Boolean(state.ringingAlarm), state.guiding);
 
   const disconnect = useCallback(
     async (resting = true) => {
@@ -548,6 +589,33 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
             dispatch({ type: "LOCATION_STATE", enabled: Boolean(env.data.enabled) });
           } else if (env.type === "vision.analysis") {
             showCaption(String(env.data.summary || ""), 5000);
+            const rawRes = env.data.result as { items?: HazardItem[] } | undefined;
+            if (rawRes && Array.isArray(rawRes.items)) {
+              dispatch({ type: "HAZARDS", hazards: rawRes.items });
+            }
+          } else if (env.type === "panel.show") {
+            const p = env.data as unknown as PanelShowPayload;
+            dispatch({ type: "SHOW_PANEL", panel: p });
+          } else if (env.type === "ui.theme") {
+            const t = env.data.theme === "light" ? "light" : "night";
+            onThemeChangeRef.current?.(t);
+          } else if (env.type === "alarm.created") {
+            showCaption("Alarm set · Keep BAYMAX open & plugged in to ring.", 4500);
+          } else if (env.type === "alarm.ringing") {
+            void acquireWakeLock();
+            const label = String(env.data.label || "Alarm");
+            const tod = String(env.data.time_of_day || "");
+            dispatch({
+              type: "ALARM_RINGING",
+              alarm: { id: Number(env.data.id || 0), label, time_of_day: tod },
+            });
+            showCaption(`Alarm: ${label} · Tap to snooze 5m, hold to stop`, 8000);
+          } else if (
+            env.type === "alarm.snoozed" ||
+            env.type === "alarm.dismissed" ||
+            env.type === "alarm.cancelled"
+          ) {
+            dispatch({ type: "ALARM_RINGING", alarm: null });
           } else if (env.type === "error") {
             triggerEarcon("error");
             showCaption(String(env.data.message || "Something went wrong."), 4500);
@@ -674,11 +742,51 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     await roomRef.current.localParticipant.sendText(clean, { topic: "lk.chat" });
   }, []);
 
+  const snoozeActiveAlarm = useCallback(
+    async (minutes = 5) => {
+      const ringing = state.ringingAlarm;
+      if (!ringing) return;
+      dispatch({ type: "ALARM_RINGING", alarm: null });
+      showCaption(`Snoozed ${minutes} minutes`, 3000);
+      await publishClientMessage("alarm.action", {
+        id: ringing.id,
+        action: "snooze",
+        minutes,
+      });
+    },
+    [publishClientMessage, showCaption, state.ringingAlarm]
+  );
+
+  const dismissActiveAlarm = useCallback(async () => {
+    const ringing = state.ringingAlarm;
+    if (!ringing) return;
+    dispatch({ type: "ALARM_RINGING", alarm: null });
+    showCaption("Alarm dismissed", 2500);
+    await publishClientMessage("alarm.action", {
+      id: ringing.id,
+      action: "dismiss",
+    });
+  }, [publishClientMessage, showCaption, state.ringingAlarm]);
+
+  const closePanel = useCallback(() => {
+    dispatch({ type: "SHOW_PANEL", panel: null });
+  }, []);
+
   const onGesture = useCallback(
     (gesture: DetectedGesture, confidence: number) => {
       if (gesture === "wave" && state.connection === "resting") {
         void connect();
         return;
+      }
+      if (state.ringingAlarm && state.connection === "connected") {
+        if (gesture === "palm_stop") {
+          void snoozeActiveAlarm(5);
+          return;
+        }
+        if (gesture === "thumbs_up") {
+          void dismissActiveAlarm();
+          return;
+        }
       }
       if (gesture === "palm_stop" && state.connection === "connected") {
         void interrupt();
@@ -688,7 +796,15 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
         void publishClientMessage("gesture.detected", { gesture, confidence });
       }
     },
-    [connect, interrupt, publishClientMessage, state.connection]
+    [
+      connect,
+      dismissActiveAlarm,
+      interrupt,
+      publishClientMessage,
+      snoozeActiveAlarm,
+      state.connection,
+      state.ringingAlarm,
+    ]
   );
 
   useGestures({
@@ -708,13 +824,22 @@ export function useBaymax({ room: initialRoom, pairCode }: UseBaymaxOptions) {
     audioLevel,
     guiding: state.guiding,
     visionStreaming: state.visionStreaming || frameStreaming,
+    facing: state.facing,
+    cameraStream: previewStream,
+    isSendingFrame,
+    latestHazards: state.latestHazards,
     locationEnabled: state.locationEnabled,
     blackScreen: state.blackScreen,
+    activePanel: state.activePanel,
+    ringingAlarm: state.ringingAlarm,
     roomName,
     connect,
     disconnect,
     interrupt,
     sendText,
+    snoozeActiveAlarm,
+    dismissActiveAlarm,
+    closePanel,
     toggleBlackScreen: (value?: boolean) => dispatch({ type: "TOGGLE_BLACK_SCREEN", value }),
   };
 }

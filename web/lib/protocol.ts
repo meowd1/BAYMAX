@@ -171,6 +171,55 @@ export interface MoodItem {
   logged_at: string;
 }
 
+export type PanelKind = "alarms" | "schedule" | "tasks" | "water" | "none";
+
+export interface AlarmItem {
+  id: number;
+  label: string;
+  time_of_day: string;
+  repeat: string;
+  next_ring_at?: string | null;
+  next_ring_local?: string | null;
+  status: "active" | "ringing" | "snoozed" | "dismissed" | "cancelled";
+  snooze_until?: string | null;
+  snooze_until_local?: string | null;
+  auto_snoozed_count?: number;
+}
+
+export interface ScheduleItem {
+  id: number;
+  title: string;
+  starts_at: string;
+  ends_at?: string | null;
+  starts_at_local?: string;
+  start_hhmm?: string;
+  end_hhmm?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  remind_before_min: number;
+  status: "active" | "cancelled";
+}
+
+export interface TaskItem {
+  id: number;
+  title: string;
+  notes?: string | null;
+  due_at?: string | null;
+  due_at_local?: string | null;
+  due_label?: string;
+  is_overdue?: boolean;
+  is_due_today?: boolean;
+  priority: "low" | "normal" | "high";
+  status: "open" | "done" | "deleted";
+  completed_at?: string | null;
+}
+
+export interface PanelShowPayload {
+  panel: PanelKind;
+  items: AlarmItem[] | ScheduleItem[] | TaskItem[] | Record<string, unknown>;
+  ttl_s: number;
+}
+
 export interface TodayStateResponse {
   water: {
     total_ml: number;
@@ -180,6 +229,9 @@ export interface TodayStateResponse {
     logs: WaterLogItem[];
   };
   reminders: ReminderItem[];
+  alarms?: AlarmItem[];
+  schedule?: ScheduleItem[];
+  tasks?: TaskItem[];
   memories: MemoryItem[];
   moods: MoodItem[];
   summary_hint: Record<string, unknown>;

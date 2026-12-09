@@ -1,6 +1,8 @@
 "use client";
 
 import type { OrbOverlay, OrbVisualState } from "@/lib/protocol";
+import type { BaymaxTheme } from "@/lib/useTheme";
+import { Aurora } from "./Aurora";
 import { OrbEyes } from "./OrbEyes";
 import { WaterRing } from "./WaterRing";
 
@@ -10,11 +12,26 @@ interface OrbProps {
   audioLevel: number;
   seeing: boolean;
   guiding: boolean;
+  blackScreen?: boolean;
+  alarmRinging?: boolean;
+  theme?: BaymaxTheme;
+  auroraEnabled?: boolean;
   sizePx?: number;
 }
 
-/** Presentational animated white orb with two black oval eyes and ambient rings. */
-export function Orb({ state, overlays, audioLevel, seeing, guiding, sizePx }: OrbProps) {
+/** Presentational animated white orb with two black oval eyes and ambient aurora curtains. */
+export function Orb({
+  state,
+  overlays,
+  audioLevel,
+  seeing,
+  guiding,
+  blackScreen = false,
+  alarmRinging = false,
+  theme = "night",
+  auroraEnabled = true,
+  sizePx,
+}: OrbProps) {
   const waterOverlay = overlays.find((o) => o.kind === "water");
   const reminderOverlay = overlays.find((o) => o.kind === "reminder");
   const safetyOverlay = overlays.find((o) => o.kind === "safety");
@@ -47,6 +64,18 @@ export function Orb({ state, overlays, audioLevel, seeing, guiding, sizePx }: Or
 
   return (
     <div className="relative flex items-center justify-center select-none" style={sizeStyle}>
+      <Aurora
+        state={state}
+        audioLevel={audioLevel}
+        seeing={seeing}
+        guiding={guiding}
+        blackScreen={blackScreen}
+        alarmRinging={alarmRinging}
+        safety={Boolean(safetyOverlay)}
+        theme={theme}
+        enabled={auroraEnabled}
+      />
+
       {/* Listening outer audio halo */}
       {state === "listening" && (
         <div
@@ -99,7 +128,7 @@ export function Orb({ state, overlays, audioLevel, seeing, guiding, sizePx }: Or
         className={`relative flex h-full w-full items-center justify-center rounded-full transition-all duration-300 ease-in-out ${breathClass}`}
         style={{
           background: orbBg,
-          boxShadow: "0 30px 60px rgba(0,0,0,0.08), 0 6px 14px rgba(0,0,0,0.05)",
+          boxShadow: "var(--orb-shadow, 0 30px 60px rgba(0,0,0,0.08), 0 6px 14px rgba(0,0,0,0.05))",
           opacity: state === "disconnected" ? 0.65 : memoryPending ? 0.94 : 1,
           filter: state === "thinking" ? "brightness(0.98)" : undefined,
           transform: `scale(${reactiveScale.toFixed(3)})`,

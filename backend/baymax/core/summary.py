@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 from baymax.core.db import session_scope
 from baymax.core.memory import list_memories
 from baymax.core.mood import list_moods_today
+from baymax.core.schedule import list_schedule
+from baymax.core.tasks import list_tasks
 from baymax.core.water import get_water_status, local_day_utc_bounds
 
 
@@ -57,6 +59,13 @@ def get_daily_summary(
         elif st == "pending":
             pending.append(r["title"])
 
+    schedule_today = list_schedule(
+        db_path, range_kind="today", tz_name=tz_name, user_id=user_id, now_utc=ref_utc
+    )
+    tasks_open = list_tasks(
+        db_path, filter_kind="open", tz_name=tz_name, user_id=user_id, now_utc=ref_utc
+    )
+
     return {
         "date": ref_utc.astimezone(tz).strftime("%Y-%m-%d"),
         "water": {
@@ -69,6 +78,8 @@ def get_daily_summary(
             "pending": pending,
             "missed": missed,
         },
+        "schedule_today": schedule_today,
+        "tasks_open": tasks_open,
         "moods": moods,
         "memories_count": len(memories),
     }

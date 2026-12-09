@@ -17,12 +17,15 @@ from baymax.api.tokens import (
     mint_vision_token,
 )
 from baymax.config import get_settings
+from baymax.core.alarms import list_alarms
 from baymax.core.events_log import list_events
 from baymax.core.memory import forget_memory, list_memories
 from baymax.core.mood import list_moods_today
 from baymax.core.profile import get_profile_flags
 from baymax.core.reminders import list_reminders
+from baymax.core.schedule import list_schedule
 from baymax.core.summary import get_daily_summary
+from baymax.core.tasks import list_tasks
 from baymax.core.water import get_water_status
 
 router = APIRouter(prefix="/api")
@@ -118,6 +121,10 @@ async def get_today_state(
     )
     memories = list_memories(db_path)
     moods = list_moods_today(db_path, tz_name=cfg.baymax_tz)
+    alarms = list_alarms(db_path, tz_name=cfg.baymax_tz)
+    schedule = list_schedule(db_path, range_kind="today", tz_name=cfg.baymax_tz)
+    tasks_open = list_tasks(db_path, filter_kind="open", tz_name=cfg.baymax_tz)
+    tasks_done = list_tasks(db_path, filter_kind="done", tz_name=cfg.baymax_tz)
     summary = get_daily_summary(db_path, tz_name=cfg.baymax_tz)
 
     guide_state = {"active": False, "degraded": False, "reason": None}
@@ -135,6 +142,9 @@ async def get_today_state(
     return {
         "water": water,
         "reminders": reminders,
+        "alarms": alarms,
+        "schedule": schedule,
+        "tasks": [*tasks_open, *tasks_done[:10]],
         "memories": memories,
         "moods": moods,
         "summary_hint": summary,
@@ -160,6 +170,9 @@ async def export_data() -> dict[str, object]:
         "reminders": list_reminders(
             db_path, statuses=("pending", "fired", "done", "cancelled"), tz_name=cfg.baymax_tz
         ),
+        "alarms": list_alarms(db_path, include_inactive=True, tz_name=cfg.baymax_tz),
+        "schedule": list_schedule(db_path, range_kind="week", tz_name=cfg.baymax_tz),
+        "tasks": list_tasks(db_path, filter_kind="open", tz_name=cfg.baymax_tz),
         "memories": list_memories(db_path),
         "moods": list_moods_today(db_path, tz_name=cfg.baymax_tz),
         "events": list_events(db_path, limit=100),

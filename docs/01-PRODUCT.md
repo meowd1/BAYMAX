@@ -23,11 +23,12 @@
 ## Feature scope
 | ID | Feature | Priority |
 |---|---|---|
-| F1–F8 | Orb, Android UX (Wake Lock, haptics, heading, black screen, TalkBack), audio-only LiveKit voice, text fallback, water, reminders, summary, `/judge` + QR | P0 |
-| F9–F11 | On-demand Gemini vision (`see`: `describe`, `read`, `food`, `medicine`), indoor `GuardianLoop`, advisory `assess_crossing` + regex filter | P0 |
+| F1–F8 | Night/Light Aurora Orb, Android UX (Wake Lock, haptics, heading, black screen, TalkBack), audio-only LiveKit voice, text fallback, water, reminders, summary, `/judge` + QR | P0 |
+| F9–F11 | On-demand Gemini vision (`see`: `describe`, `read`, `food`, `medicine`), indoor `GuardianLoop`, advisory `assess_crossing` + regex filter, top-right Glass Camera Tile | P0 |
 | F12 | Android Chrome hardening (`exact` environment camera, `deviceorientationabsolute`, `visibilitychange` guide-stop guard) | P0 |
 | F13 | Consent-based location awareness (`where_am_i`, `nearby` OSM/Google, `suggest_for_here` Open-Meteo, `location_off`) | P0 |
-| F14 | Hindi/Hinglish tuning, consent memory, mood check-ins, MediaPipe gestures | P1 |
+| F14 | Foreground-only Alarms, Schedule (with overlap warnings), Tasks, auto-hiding Glass Sheets (`Alarms`, `Schedule`, `Tasks`), voice Night/Light theme toggle | P1 |
+| F15 | Hindi/Hinglish tuning, consent memory, mood check-ins, MediaPipe gestures | P1 |
 
 ## Non-goals
-Dashboards on the phone, background GPS/camera while screen is off, turn-by-turn walking navigation (`"walk N steps then cross"`), certifying road/path safety, medical diagnosis/dosing, face recognition, storing location history.
+Dashboards on the phone, background/closed-tab alarms, background GPS/camera while screen is off, turn-by-turn walking navigation (`"walk N steps then cross"`), certifying road/path safety, medical diagnosis/dosing, face recognition, storing location history.

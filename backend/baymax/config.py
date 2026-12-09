@@ -83,6 +83,11 @@ class Settings(BaseModel):
     rest_after_idle_seconds: int = 90
     water_goal_ml: int = 2000
     glass_ml: int = 250
+    default_theme: str = "night"
+    aurora_enabled: bool = True
+    alarm_max_ring_seconds: int = 120
+    alarm_max_auto_snoozes: int = 3
+    panel_default_ttl_seconds: int = 8
 
     @property
     def resolved_db_path(self) -> str:
@@ -164,4 +169,13 @@ def get_settings() -> Settings:
         rest_after_idle_seconds=int(os.getenv("REST_AFTER_IDLE_SECONDS", "90")),
         water_goal_ml=int(os.getenv("WATER_GOAL_ML", "2000")),
         glass_ml=int(os.getenv("GLASS_ML", "250")),
+        default_theme=(
+            os.getenv("DEFAULT_THEME", "night").strip().lower()
+            if os.getenv("DEFAULT_THEME", "night").strip().lower() in {"night", "light"}
+            else "night"
+        ),
+        aurora_enabled=os.getenv("AURORA_ENABLED", "true").strip().lower() not in {"0", "false", "no"},
+        alarm_max_ring_seconds=int(os.getenv("ALARM_MAX_RING_SECONDS", "120")),
+        alarm_max_auto_snoozes=int(os.getenv("ALARM_MAX_AUTO_SNOOZES", "3")),
+        panel_default_ttl_seconds=int(os.getenv("PANEL_DEFAULT_TTL_SECONDS", "8")),
     )

@@ -36,6 +36,9 @@ export function useFrameStream({
 }: FrameStreamOptions) {
   const [streaming, setStreaming] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
+  const [isSendingFrame, setIsSendingFrame] = useState(false);
+  const sendingTimerRef = useRef<number | null>(null);
 
   const onFallbackFrameRef = useRef(onFallbackFrame);
   const onErrorRef = useRef(onError);
@@ -69,8 +72,16 @@ export function useFrameStream({
       videoRef.current.srcObject = null;
       videoRef.current = null;
     }
+    if (sendingTimerRef.current !== null) {
+      window.clearTimeout(sendingTimerRef.current);
+      sendingTimerRef.current = null;
+    }
     prevDiffRef.current = null;
-    if (mountedRef.current) setStreaming(false);
+    if (mountedRef.current) {
+      setStreaming(false);
+      setPreviewStream(null);
+      setIsSendingFrame(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -171,6 +182,7 @@ export function useFrameStream({
           return;
         }
         streamRef.current = media;
+        setPreviewStream(media);
         const video = document.createElement("video");
         video.muted = true;
         video.playsInline = true;
@@ -229,12 +241,24 @@ export function useFrameStream({
                 captureCanvas.toBlob(
                   (blob) => {
                     if (!blob || cancelled) return;
+                    const pulseSending = () => {
+                      if (!mountedRef.current) return;
+                      setIsSendingFrame(true);
+                      if (sendingTimerRef.current !== null) {
+                        window.clearTimeout(sendingTimerRef.current);
+                      }
+                      sendingTimerRef.current = window.setTimeout(() => {
+                        if (mountedRef.current) setIsSendingFrame(false);
+                      }, 900);
+                    };
                     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
                       wsRef.current.send(blob);
                       lastSentAtRef.current = performance.now();
+                      pulseSending();
                     } else if (onFallbackFrameRef.current) {
                       onFallbackFrameRef.current(blob, { mode, facing });
                       lastSentAtRef.current = performance.now();
+                      pulseSending();
                     }
                   },
                   "image/jpeg",
@@ -265,5 +289,5 @@ export function useFrameStream({
     };
   }, [active, room, visionToken, facing, fps, mode, stopEverything]);
 
-  return { streaming, permissionDenied };
+  return { streaming, permissionDenied, previewStream, isSendingFrame };
 }

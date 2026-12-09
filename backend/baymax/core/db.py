@@ -78,6 +78,48 @@ CREATE TABLE IF NOT EXISTS events (
   data TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
+
+CREATE TABLE IF NOT EXISTS alarms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT DEFAULT 'demo',
+  label TEXT NOT NULL DEFAULT 'Alarm',
+  time_of_day TEXT NOT NULL,
+  repeat TEXT NOT NULL DEFAULT 'none',
+  next_ring_at TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'ringing', 'snoozed', 'dismissed', 'cancelled')),
+  snooze_until TEXT,
+  auto_snoozed_count INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alarms_ring ON alarms(status, next_ring_at);
+
+CREATE TABLE IF NOT EXISTS schedule_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT DEFAULT 'demo',
+  title TEXT NOT NULL,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT,
+  location TEXT,
+  notes TEXT,
+  remind_before_min INTEGER DEFAULT 15,
+  notified_at TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'cancelled')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_start ON schedule_items(user_id, status, starts_at);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT DEFAULT 'demo',
+  title TEXT NOT NULL,
+  notes TEXT,
+  due_at TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('low', 'normal', 'high')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'done', 'deleted')),
+  created_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(user_id, status, due_at);
 """
 
 

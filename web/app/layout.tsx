@@ -11,7 +11,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: "#fafaf8",
+  themeColor: "#0a1020",
 };
 
 export default function RootLayout({
@@ -20,8 +20,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full bg-[#FAFAF8] text-[#171717]">{children}</body>
+    <html lang="en" data-theme="night" className="h-full antialiased">
+      <body className="min-h-full bg-[var(--bg-solid)] text-[var(--foreground)]">{children}</body>
     </html>
   );
 }
