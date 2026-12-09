@@ -47,4 +47,5 @@ cd ../web && npm ci && npm run typecheck && npm run lint && npm run format:check
 - **[Testing & Coverage (`docs/TESTING.md`)](docs/TESTING.md)** — suite breakdown, observed coverage, manual safety red-team checklist.
 - **[Accessibility (`docs/ACCESSIBILITY.md`)](docs/ACCESSIBILITY.md)** — blind/low-vision UX rationale, `jsx-a11y` + `vitest-axe` results, manual TalkBack checklist.
 - **[Problem Statement Alignment (`docs/PROBLEM-ALIGNMENT.md`)](docs/PROBLEM-ALIGNMENT.md)** — Human-AI Interaction theme mapping, design principles, and explicit limits.
+- **[Contributing (`CONTRIBUTING.md`)](CONTRIBUTING.md)** — local setup, `make check` targets, complexity limits, and safety conventions.
 - **Core Specs (`docs/01`–`09`):** [`01-PRODUCT`](docs/01-PRODUCT.md), [`02-ARCHITECTURE`](docs/02-ARCHITECTURE.md), [`03-PROTOCOL`](docs/03-PROTOCOL.md), [`04-PERSONA-AND-SAFETY`](docs/04-PERSONA-AND-SAFETY.md), [`05-UX-AND-ORB`](docs/05-UX-AND-ORB.md), [`06-BUILD-PLAN`](docs/06-BUILD-PLAN.md), [`07-DEMO-AND-RISKS`](docs/07-DEMO-AND-RISKS.md), [`08-VISION-AND-QUOTAS`](docs/08-VISION-AND-QUOTAS.md), [`09-ACCESSIBILITY-AND-SAFETY-TESTS`](docs/09-ACCESSIBILITY-AND-SAFETY-TESTS.md).
