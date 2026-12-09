@@ -9,10 +9,13 @@ import { useEffect, useRef, useState } from "react";
 export function useAudioLevel(track: MediaStreamTrack | null | undefined, active: boolean): number {
   const [level, setLevel] = useState(0);
   const emaRef = useRef(0);
+  const lastEmittedRef = useRef(0);
+  const lastEmitTsRef = useRef(0);
 
   useEffect(() => {
     if (!active || !track || typeof window === "undefined") {
       emaRef.current = 0;
+      lastEmittedRef.current = 0;
       return;
     }
 
@@ -31,7 +34,11 @@ export function useAudioLevel(track: MediaStreamTrack | null | undefined, active
     const data = new Uint8Array(analyser.frequencyBinCount);
     let rafId = 0;
 
-    const tick = () => {
+    const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
       analyser.getByteTimeDomainData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i += 1) {
@@ -41,7 +48,18 @@ export function useAudioLevel(track: MediaStreamTrack | null | undefined, active
       const rms = Math.min(1, Math.sqrt(sum / data.length) * 3.0);
       const next = emaRef.current * 0.8 + rms * 0.2;
       emaRef.current = next;
-      setLevel(next);
+
+      // Throttle state commits (~30 Hz max) and skip micro-jitter (< 0.015) during silence
+      const delta = Math.abs(next - lastEmittedRef.current);
+      if (
+        now - lastEmitTsRef.current >= 33 &&
+        (delta >= 0.015 || (next < 0.01 && lastEmittedRef.current > 0))
+      ) {
+        const snapped = next < 0.01 ? 0 : Number(next.toFixed(3));
+        lastEmittedRef.current = snapped;
+        lastEmitTsRef.current = now;
+        setLevel(snapped);
+      }
       rafId = window.requestAnimationFrame(tick);
     };
 
