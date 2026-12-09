@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fafaf8;
+  --foreground: #171717;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior: none;
+}
+
+@keyframes baymax-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+@keyframes baymax-slow-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+@keyframes baymax-think-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+@keyframes baymax-think {
+  0%,
+  100% {
+    transform: translate(-6%, -12%);
+  }
+  50% {
+    transform: translate(6%, -12%);
+  }
+}
+
+@keyframes baymax-scan {
+  0%,
+  100% {
+    transform: translate(-8%, -8%);
+  }
+  50% {
+    transform: translate(8%, -8%);
+  }
+}
+
+@keyframes baymax-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-baymax-breath {
+  animation: baymax-breath 4s ease-in-out infinite;
+}
+
+.animate-baymax-slow-breath {
+  animation: baymax-slow-breath 8s ease-in-out infinite;
+}
+
+.animate-baymax-think-breath {
+  animation: baymax-think-breath 2.4s ease-in-out infinite;
+}
+
+.animate-baymax-think {
+  animation: baymax-think 1.6s ease-in-out infinite;
+}
+
+.animate-baymax-scan {
+  animation: baymax-scan 2s ease-in-out infinite;
+}
+
+.animate-baymax-spin {
+  animation: baymax-spin 12s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-baymax-breath,
+  .animate-baymax-slow-breath,
+  .animate-baymax-think-breath,
+  .animate-baymax-think,
+  .animate-baymax-scan,
+  .animate-baymax-spin {
+    animation: none !important;
+  }
+}

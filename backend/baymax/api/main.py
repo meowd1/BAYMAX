@@ -1,0 +1,75 @@
+"""FastAPI entrypoint for BAYMAX."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from baymax.api.routes_state import router as state_router
+from baymax.api.routes_vision import router as vision_router
+from baymax.api.tokens import PairingStore
+from baymax.config import get_settings
+from baymax.core.db import check_db, migrate
+from baymax.vision.guardian import GuardianManager, VisionHub
+from baymax.vision.service import VisionService
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    migrate(
+        settings.resolved_db_path,
+        water_goal_ml=settings.water_goal_ml,
+        glass_ml=settings.glass_ml,
+        timezone=settings.baymax_tz,
+    )
+    vision = VisionService(settings)
+    hub = VisionHub(vision, settings)
+    guardian = GuardianManager(vision, hub, settings)
+
+    app.state.pairings = PairingStore()
+    app.state.vision = vision
+    app.state.vision_hub = hub
+    app.state.guardian = guardian
+    try:
+        yield
+    finally:
+        await guardian.stop_all()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(title="BAYMAX API", version="0.2.0", lifespan=lifespan)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.frontend_origin],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    api_router = APIRouter(prefix="/api")
+
+    @api_router.get("/health")
+    def health() -> dict[str, bool]:
+        cfg = get_settings()
+        db_ok = check_db(cfg.resolved_db_path)
+        livekit_ok = cfg.has_livekit
+        gemini_ok = cfg.has_gemini_key
+        return {
+            "ok": db_ok and livekit_ok and gemini_ok,
+            "livekit": livekit_ok,
+            "gemini_key": gemini_ok,
+            "db": db_ok,
+        }
+
+    app.include_router(api_router)
+    app.include_router(state_router)
+    app.include_router(vision_router)
+    return app
+
+
+app = create_app()

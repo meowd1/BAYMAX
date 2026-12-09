@@ -1,0 +1,160 @@
+"""REST routes for sessions, tokens, state hydration, and P2 data endpoints."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
+
+logger = logging.getLogger("baymax.routes_state")
+
+from baymax.api.tokens import (
+    PairingStore,
+    ensure_agent_dispatched,
+    generate_room_name,
+    mint_livekit_token,
+    mint_vision_token,
+)
+from baymax.config import get_settings
+from baymax.core.events_log import list_events
+from baymax.core.memory import forget_memory, list_memories
+from baymax.core.mood import list_moods_today
+from baymax.core.reminders import list_reminders
+from baymax.core.summary import get_daily_summary
+from baymax.core.water import get_water_status
+
+router = APIRouter(prefix="/api")
+
+
+class TokenRequest(BaseModel):
+    room: str | None = None
+    pairCode: str | None = None
+    role: str = "phone"
+
+
+@router.post("/session")
+async def create_session(request: Request) -> dict[str, str]:
+    """Called by /judge to create a room, single-use pairing code, and subscribe-only token."""
+    cfg = get_settings()
+    if not cfg.has_livekit:
+        raise HTTPException(status_code=503, detail="LiveKit credentials not configured.")
+
+    pairings: PairingStore = request.app.state.pairings
+    room = generate_room_name()
+    pair_code = pairings.create(room)
+    judge_token, _ = mint_livekit_token(cfg, room=room, role="judge", include_dispatch=False)
+    vision_token = mint_vision_token(cfg, room=room, role="judge")
+    origin = str(request.headers.get("origin") or cfg.frontend_origin).rstrip("/")
+    phone_url = f"{origin}/?room={room}&pair={pair_code}"
+    return {
+        "room": room,
+        "pairCode": pair_code,
+        "phoneUrl": phone_url,
+        "judgeToken": judge_token,
+        "livekitUrl": cfg.livekit_url,
+        "visionToken": vision_token,
+    }
+
+
+@router.post("/token")
+async def create_token(body: TokenRequest, request: Request) -> dict[str, str]:
+    """Mint an audio+data-only LiveKit token and WS visionToken for phone."""
+    cfg = get_settings()
+    if not cfg.has_livekit:
+        raise HTTPException(status_code=503, detail="LiveKit credentials not configured.")
+    if body.role != "phone":
+        raise HTTPException(status_code=403, detail="Only phone role tokens are issued here.")
+
+    pairings: PairingStore = request.app.state.pairings
+    room = (body.room or "").strip()
+    paired_room = False
+
+    if room and pairings.exists(room):
+        if not body.pairCode or not pairings.consume(room, body.pairCode):
+            raise HTTPException(status_code=401, detail="Invalid or expired pairing code.")
+        paired_room = True
+    elif not room:
+        room = generate_room_name()
+
+    jwt, _ = mint_livekit_token(cfg, room=room, role="phone", include_dispatch=True)
+    vision_token = mint_vision_token(cfg, room=room, role="phone")
+
+    # If /judge created & joined the room earlier, RoomConfiguration on phone JWT is ignored by LiveKit,
+    # so explicitly dispatch the agent when joining a paired room.
+    if paired_room:
+        try:
+            await ensure_agent_dispatched(cfg, room)
+        except Exception as exc:  # noqa: BLE001
+            # Non-fatal if room didn't exist yet (RoomConfiguration in JWT still covers it).
+            logger.debug("ensure_agent_dispatched skipped for %s: %s", room, exc)
+
+    return {
+        "room": room,
+        "token": jwt,
+        "livekitUrl": cfg.livekit_url,
+        "visionToken": vision_token,
+    }
+
+
+@router.get("/state/today")
+async def get_today_state(
+    request: Request,
+    room: str | None = Query(default=None),
+) -> dict[str, object]:
+    """Hydrate /judge with today's persisted state plus current in-memory guide/alerts state."""
+    cfg = get_settings()
+    db_path = cfg.resolved_db_path
+    water = get_water_status(db_path, tz_name=cfg.baymax_tz)
+    reminders = list_reminders(
+        db_path,
+        statuses=("pending", "fired", "done"),
+        tz_name=cfg.baymax_tz,
+    )
+    memories = list_memories(db_path)
+    moods = list_moods_today(db_path, tz_name=cfg.baymax_tz)
+    summary = get_daily_summary(db_path, tz_name=cfg.baymax_tz)
+
+    guide_state = {"active": False, "degraded": False, "reason": None}
+    alerts: list[dict[str, object]] = []
+    if room:
+        vision = request.app.state.vision
+        st = vision.get_room(room)
+        guide_state = {
+            "active": st.guide_active,
+            "degraded": st.guide_degraded,
+            "reason": st.guide_reason,
+        }
+        alerts = list(st.alerts)[-10:]
+
+    return {
+        "water": water,
+        "reminders": reminders,
+        "memories": memories,
+        "moods": moods,
+        "summary_hint": summary,
+        "guide_state": guide_state,
+        "alerts": alerts,
+    }
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(memory_id: int) -> dict[str, bool]:
+    cfg = get_settings()
+    res = forget_memory(cfg.resolved_db_path, memory_id=memory_id)
+    return {"deleted": res["deleted_count"] > 0}
+
+
+@router.get("/export")
+async def export_data() -> dict[str, object]:
+    cfg = get_settings()
+    db_path = cfg.resolved_db_path
+    return {
+        "water": get_water_status(db_path, tz_name=cfg.baymax_tz),
+        "reminders": list_reminders(
+            db_path, statuses=("pending", "fired", "done", "cancelled"), tz_name=cfg.baymax_tz
+        ),
+        "memories": list_memories(db_path),
+        "moods": list_moods_today(db_path, tz_name=cfg.baymax_tz),
+        "events": list_events(db_path, limit=100),
+    }
