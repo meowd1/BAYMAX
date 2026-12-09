@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from baymax.api.routes_vision import _require_internal_auth
 from baymax.config import get_settings
@@ -16,33 +16,33 @@ router = APIRouter(prefix="/api/location")
 
 
 class LocationFixRequest(BaseModel):
-    room: str
-    lat: float
-    lon: float
-    accuracy_m: float
-    speed: float | None = None
-    heading: float | None = None
-    ts: float
+    room: str = Field(min_length=1, max_length=64)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+    accuracy_m: float = Field(ge=0.0, le=50_000.0)
+    speed: float | None = Field(default=None, ge=0.0, le=200.0)
+    heading: float | None = Field(default=None, ge=-360.0, le=360.0)
+    ts: float = Field(gt=0.0)
 
 
 class HeadingRequest(BaseModel):
-    room: str
-    heading_deg: float | None = None
-    source: str = "none"
+    room: str = Field(min_length=1, max_length=64)
+    heading_deg: float | None = Field(default=None, ge=-360.0, le=360.0)
+    source: str = Field(default="none", max_length=24)
 
 
 class RoomOnlyRequest(BaseModel):
-    room: str
+    room: str = Field(min_length=1, max_length=64)
 
 
 class NearbyRequest(BaseModel):
-    room: str
-    category: str
-    radius_m: int = 500
+    room: str = Field(min_length=1, max_length=64)
+    category: str = Field(min_length=1, max_length=32)
+    radius_m: int = Field(default=500, ge=50, le=1500)
 
 
 class SuggestRequest(BaseModel):
-    room: str
+    room: str = Field(min_length=1, max_length=64)
     proactive: bool = False
 
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from baymax.api.rate_limit import SlidingWindowRateLimiter, client_key_from_headers
 
 logger = logging.getLogger("baymax.routes_state")
 
@@ -32,14 +34,27 @@ router = APIRouter(prefix="/api")
 
 
 class TokenRequest(BaseModel):
-    room: str | None = None
-    pairCode: str | None = None
-    role: str = "phone"
+    room: str | None = Field(default=None, max_length=64)
+    pairCode: str | None = Field(default=None, max_length=16)
+    role: str = Field(default="phone", max_length=16)
+
+
+def _enforce_rate_limit(request: Request, bucket: str, limit: int) -> None:
+    limiter: SlidingWindowRateLimiter | None = getattr(request.app.state, "rate_limiter", None)
+    if limiter is None:
+        return
+    ip = client_key_from_headers(
+        request.client.host if request.client else None,
+        request.headers.get("x-forwarded-for"),
+    )
+    if not limiter.allow(bucket, ip, limit=limit, window_s=60.0):
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a moment.")
 
 
 @router.post("/session")
 async def create_session(request: Request) -> dict[str, str]:
     """Called by /judge to create a room, single-use pairing code, and subscribe-only token."""
+    _enforce_rate_limit(request, "session", limit=20)
     cfg = get_settings()
     if not cfg.has_livekit:
         raise HTTPException(status_code=503, detail="LiveKit credentials not configured.")
@@ -72,6 +87,7 @@ async def create_session(request: Request) -> dict[str, str]:
 @router.post("/token")
 async def create_token(body: TokenRequest, request: Request) -> dict[str, str]:
     """Mint an audio+data-only LiveKit token and WS visionToken for phone."""
+    _enforce_rate_limit(request, "token", limit=30)
     cfg = get_settings()
     if not cfg.has_livekit:
         raise HTTPException(status_code=503, detail="LiveKit credentials not configured.")

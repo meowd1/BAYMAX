@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from baymax.api.rate_limit import SlidingWindowRateLimiter
 from baymax.api.routes_location import router as location_router
 from baymax.api.routes_state import router as state_router
 from baymax.api.routes_vision import router as vision_router
@@ -36,6 +37,7 @@ async def lifespan(app: FastAPI):
     guardian = GuardianManager(vision, hub, settings)
 
     app.state.pairings = PairingStore()
+    app.state.rate_limiter = SlidingWindowRateLimiter()
     app.state.vision = vision
     app.state.vision_hub = hub
     app.state.guardian = guardian
@@ -61,7 +63,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
-        allow_origin_regex=r"https://.*\.vercel\.app",
+        allow_origin_regex=r"https://.*\.(vercel\.app|trycloudflare\.com)",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

@@ -7,8 +7,13 @@ import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from baymax.api.rate_limit import (
+    SlidingWindowRateLimiter,
+    client_key_from_headers,
+    is_allowed_origin,
+)
 from baymax.api.tokens import verify_vision_token
 from baymax.config import get_settings
 from baymax.vision.guardian import GuardianManager, VisionHub, is_valid_internal_secret
@@ -18,22 +23,43 @@ logger = logging.getLogger("baymax.routes_vision")
 router = APIRouter()
 
 
+MAX_WS_FRAME_BYTES = 750_000
+MAX_WS_TEXT_BYTES = 4096
+
+
 class FrameUploadRequest(BaseModel):
-    room: str
-    image_b64: str
-    mode: str = "wearable"
-    facing: str = "rear"
+    room: str = Field(min_length=1, max_length=64)
+    image_b64: str = Field(min_length=4, max_length=1_100_000)
+    mode: str = Field(default="wearable", max_length=24)
+    facing: str = Field(default="rear", max_length=16)
 
 
 class AnalyzeRequest(BaseModel):
-    room: str
-    task: str
-    question: str | None = None
+    room: str = Field(min_length=1, max_length=64)
+    task: str = Field(min_length=1, max_length=32)
+    question: str | None = Field(default=None, max_length=300)
 
 
 class GuideRequest(BaseModel):
-    room: str
+    room: str = Field(min_length=1, max_length=64)
     active: bool
+
+
+def _enforce_ws_security(websocket: WebSocket, bucket: str) -> bool:
+    """Validate browser Origin allow-list and per-IP handshake rate limit."""
+    cfg = get_settings()
+    origin = websocket.headers.get("origin")
+    if not is_allowed_origin(origin, cfg):
+        return False
+    limiter: SlidingWindowRateLimiter | None = getattr(websocket.app.state, "rate_limiter", None)
+    if limiter is not None:
+        ip = client_key_from_headers(
+            websocket.client.host if websocket.client else None,
+            websocket.headers.get("x-forwarded-for"),
+        )
+        if not limiter.allow(bucket, ip, limit=30, window_s=60.0):
+            return False
+    return True
 
 
 def _require_internal_auth(request: Request) -> None:
@@ -110,6 +136,12 @@ async def ws_vision_ingest(
 ) -> None:
     """Phone -> backend JPEG frame stream + hello control messages (RAM only)."""
     cfg = get_settings()
+    if not is_allowed_origin(websocket.headers.get("origin"), cfg):
+        await websocket.close(code=4403, reason="Origin not allowed")
+        return
+    if not _enforce_ws_security(websocket, "ws_vision"):
+        await websocket.close(code=4429, reason="Too many WebSocket connections")
+        return
     if not verify_vision_token(cfg, token, expected_room=room, expected_role="phone"):
         await websocket.close(code=4401, reason="Invalid vision token")
         return
@@ -124,12 +156,18 @@ async def ws_vision_ingest(
                 break
             if msg.get("bytes") is not None:
                 data = msg["bytes"]
+                if len(data) > MAX_WS_FRAME_BYTES:
+                    await websocket.close(code=1009, reason="Frame exceeds size limit")
+                    break
                 if data:
                     vision.ingest_frame(room, data)
                     await hub.broadcast_judge(room)
             elif msg.get("text") is not None:
+                raw_text = msg["text"]
+                if len(raw_text) > MAX_WS_TEXT_BYTES:
+                    continue
                 try:
-                    payload = json.loads(msg["text"])
+                    payload = json.loads(raw_text)
                 except json.JSONDecodeError:
                     continue
                 if payload.get("type") == "hello":
@@ -179,6 +217,12 @@ async def ws_judge_stream(
 ) -> None:
     """Backend -> judge read-only stream of <=320 px thumbnails + latest analysis + alerts."""
     cfg = get_settings()
+    if not is_allowed_origin(websocket.headers.get("origin"), cfg):
+        await websocket.close(code=4403, reason="Origin not allowed")
+        return
+    if not _enforce_ws_security(websocket, "ws_judge"):
+        await websocket.close(code=4429, reason="Too many WebSocket connections")
+        return
     if not verify_vision_token(cfg, token, expected_room=room, expected_role="judge"):
         await websocket.close(code=4401, reason="Invalid judge token")
         return
